@@ -3995,34 +3995,39 @@ const SSR = (() => {
   }
 
   // ---- frame colours per corner ----
+  // A frame is thin, so on a soft picture it blends with what is beside it. Add up how much the picture changes
+  // across the frame, compared with the background on both sides: that keeps the frame's own colour at any blur.
+  function tintName(r, g, b) {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (mn > mx * 0.75) return mx >= 100 ? 'white' : null;       // empty slots have a faint grey frame
+    if (mx < 55) return null;
+    let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+    return h < 60 || h >= 345 ? 'orange' : h < 170 ? 'green' : h < 235 ? 'blue' : 'purple';
+  }
   function cornerColours(img, t) {
-    const { width: W, height: H, data: D } = img;
-    const band = Math.max(2, Math.round(t.s * 0.04)), inward = Math.max(1, Math.round(t.s * 0.015));
-    const at = (x, y) => { x = Math.max(0, Math.min(W - 1, x | 0)); y = Math.max(0, Math.min(H - 1, y | 0)); return (y * W + x) * 4; };
-    // sample each corner's border only on the stretch nearer the middle of the side (34-47% from the corner):
-    // the corner icons sit closer to the corners, and on soft video their colour bleeds into the frame
-    // p(u, j): point u along the edge from the corner, j across it (j < 0 = outside the tile)
-    const edge = (p) => {
-      const c = {}, a = Math.round(s * 0.34), b = Math.round(s * 0.47);
-      for (let u = a; u <= b; u++) {
-        let best = null, bs = -1;
-        for (let j = -band; j <= inward; j++) {
-          const q = p(u, j), r = D[q], g = D[q + 1], bb = D[q + 2];
-          const mx = Math.max(r, g, bb), mn = Math.min(r, g, bb), sc = Math.max(mx - mn, mn >= 135 ? 40 + mn / 10 : 0);
-          if (sc > bs) { bs = sc; best = q; }
+    const { width: W, height: H, data: D } = img, { x, y, s } = t;
+    const out = Math.max(3, Math.round(s * 0.045)), ins = Math.max(4, Math.round(s * 0.065)), thick = s * 0.021;
+    const at = (xx, yy) => (Math.max(0, Math.min(H - 1, yy)) * W + Math.max(0, Math.min(W - 1, xx))) * 4;
+    // only the stretch nearer the middle of each side (34-47% from the corner): the corner icons' colour bleeds
+    // into the frame closer to the corners. p(u, j): u along the side from the corner, j inward across it
+    const u0 = Math.round(s * 0.34), u1 = Math.round(s * 0.47);
+    const add = (sum, p) => {
+      for (let u = u0; u <= u1; u++) {
+        const A = p(u, -out), B = p(u, ins);
+        for (let j = 1 - out; j < ins; j++) {
+          const q = p(u, j), k = (j + out) / (ins + out);
+          for (let c = 0; c < 3; c++) sum[c] += D[q + c] - (D[A + c] * (1 - k) + D[B + c] * k);
         }
-        const n = hsvName(D[best], D[best + 1], D[best + 2], true);
-        if (n) c[n] = (c[n] || 0) + 1;
       }
-      return c;
     };
-    const { x, y, s } = t, o = Math.max(1, Math.round(s * 0.011)), R = x + s - 1 - o, B = y + s - 1 - o, L = x + o, Tp = y + o;
-    const merge = (a, b) => { const m = { ...a }; for (const k in b) m[k] = (m[k] || 0) + b[k]; let best = null, bn = 0; for (const k in m) if (m[k] > bn) { bn = m[k]; best = k; } return best; };
+    const n = 2 * (u1 - u0 + 1) * thick, R = x + s - 1, B = y + s - 1;
+    const corner = (p1, p2) => { const v = [0, 0, 0]; add(v, p1); add(v, p2); return tintName(v[0] / n, v[1] / n, v[2] / n); };
     return {
-      TL: merge(edge((u, j) => at(x + u, Tp + j)), edge((u, j) => at(L + j, y + u))),
-      TR: merge(edge((u, j) => at(x + s - 1 - u, Tp + j)), edge((u, j) => at(R - j, y + u))),
-      BL: merge(edge((u, j) => at(x + u, B - j)), edge((u, j) => at(L + j, y + s - 1 - u))),
-      BR: merge(edge((u, j) => at(x + s - 1 - u, B - j)), edge((u, j) => at(R - j, y + s - 1 - u))),
+      TL: corner((u, j) => at(x + u, y + j), (u, j) => at(x + j, y + u)),
+      TR: corner((u, j) => at(R - u, y + j), (u, j) => at(R - j, y + u)),
+      BL: corner((u, j) => at(x + u, B - j), (u, j) => at(x + j, B - u)),
+      BR: corner((u, j) => at(R - u, B - j), (u, j) => at(R - j, B - u)),
     };
   }
   function cornerColoursSharp(img, t) {
@@ -4170,40 +4175,106 @@ const SSR = (() => {
 
 
   // ---- reading slots inside a box the user drew (works on soft video frames) ----
-  // how frame-like the ring of a square is: saturated or bright-grey pixels along its four edges
-  function ringScore(img, x, y, s) {
-    const { width: W, height: H, data: D } = img; let sum = 0, n = 0;
-    const step = Math.max(1, Math.round(s / 40));
-    const px = (xx, yy) => { xx = Math.max(0, Math.min(W - 1, Math.round(xx))); yy = Math.max(0, Math.min(H - 1, Math.round(yy))); const p = (yy * W + xx) * 4;
-      const r = D[p], g = D[p + 1], b = D[p + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return Math.max(mx - mn, mn >= 120 ? mn - 60 : 0); };
-    for (let k = s * 0.1; k < s * 0.9; k += step) {
-      sum += px(x + k, y + 1) + px(x + k, y + s - 2) + px(x + 1, y + k) + px(x + s - 2, y + k); n += 4;
+  // ---- finding the slots: the drawn box is a rough guide, the tile frames decide the exact grid ----
+  // Every slot in a grid shares one size and one spacing, so all frames are matched together.
+  function frameMap(img, rx, ry, rw, rh) {
+    const { width: W, data: D } = img, row = new Float64Array((rw + 1) * rh), col = new Float64Array(rw * (rh + 1));
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const p = ((ry + y) * W + rx + x) * 4, v = Math.max(D[p], D[p + 1], D[p + 2]);
+      row[y * (rw + 1) + x + 1] = row[y * (rw + 1) + x] + v;
+      col[(y + 1) * rw + x] = col[y * rw + x] + v;
     }
-    return sum / n;
+    const cx = (x) => x < 0 ? 0 : x >= rw ? rw - 1 : x, cy = (y) => y < 0 ? 0 : y >= rh ? rh - 1 : y;
+    const hLine = (y, x0, x1, th) => { let v = 0; for (let k = 0; k < th; k++) { const o = cy(y + k) * (rw + 1); v += row[o + x1] - row[o + x0]; } return v / (th * (x1 - x0)); };
+    const vLine = (x, y0, y1, th) => { let v = 0; for (let k = 0; k < th; k++) { const c = cx(x + k); v += col[y1 * rw + c] - col[y0 * rw + c]; } return v / (th * (y1 - y0)); };
+    // how much each side stands out from both its inside and its outside (capped, so faint empty slots still count)
+    return (x, y, s, minTh = 1) => {
+      const th = Math.max(minTh, Math.round(s * 0.02)), g = Math.max(1, Math.round(s * 0.012));
+      const x0 = Math.max(0, x + Math.round(s * 0.1)), x1 = Math.min(rw, x + Math.round(s * 0.9)), y0 = Math.max(0, y + Math.round(s * 0.1)), y1 = Math.min(rh, y + Math.round(s * 0.9));
+      if (x1 <= x0 || y1 <= y0) return 0;
+      const side = (line, at, dir, a, b) => {
+        const v = line(at, a, b, th) - Math.max(line(at - dir * (th + g), a, b, th), line(at + dir * (th + g), a, b, th));
+        return v < 0 ? 0 : v > 60 ? 60 : v;
+      };
+      return (side(hLine, y, 1, x0, x1) + side(hLine, y + s - th, -1, x0, x1) + side(vLine, x, 1, y0, y1) + side(vLine, x + s - th, -1, y0, y1)) / 4;
+    };
   }
-  function refine(img, t, r) {
-    let best = { ...t, score: ringScore(img, t.x, t.y, t.s) };
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) for (const ds of [-1, 0, 1]) {
-      const sc = ringScore(img, t.x + dx, t.y + dy, t.s + ds * Math.max(1, Math.round(t.s * 0.01)));
-      if (sc > best.score) best = { x: t.x + dx, y: t.y + dy, s: t.s + ds * Math.max(1, Math.round(t.s * 0.01)), score: sc };
+  const LAYOUT = {
+    inv: { cols: 8, rows: 3, ratio: 138 / 126, lo: 1.06, hi: 1.14 },
+    eq: { cols: 4, rows: 1, ratio: 285 / 144, lo: 1.75, hi: 2.6 },    // tiles sit inside wider cards
+  };
+  // evenly spaced slots for a box, before any frame has been matched
+  function plainSlots(box, which) {
+    const L = LAYOUT[which], k = 1 + (L.cols - 1) * L.ratio, kv = 1 + (L.rows - 1) * L.ratio, out = [];
+    const sx = box.w / k, sy = box.h / kv, s = which === 'eq' ? Math.min(sx, sy) : (sx + sy) / 2;
+    const px = L.cols > 1 ? (box.w - s) / (L.cols - 1) : 0, py = L.rows > 1 ? (box.h - s) / (L.rows - 1) : 0;
+    const y0 = L.rows > 1 ? box.y : box.y + (box.h - s) / 2;
+    for (let r = 0; r < L.rows; r++) for (let c = 0; c < L.cols; c++) out.push({ x: Math.round(box.x + c * px), y: Math.round(y0 + r * py), s: Math.round(s), ...(which === 'inv' ? { row: r } : {}), col: c, area: which });
+    return out;
+  }
+  const lastFit = {};
+  function fitSlots(img, box, which) {
+    const L = LAYOUT[which], { cols, rows } = L, nTiles = cols * rows;
+    const s0 = box.w / (1 + (cols - 1) * L.ratio), pad = Math.round(s0 * 0.4);
+    const rx = Math.max(0, Math.floor(box.x) - pad), ry = Math.max(0, Math.floor(box.y) - pad);
+    const rw = Math.min(img.width, Math.ceil(box.x + box.w) + pad) - rx, rh = Math.min(img.height, Math.ceil(box.y + box.h) + pad) - ry;
+    if (rw < 60 || rh < 16 || s0 < 12) return null;
+    const ring = frameMap(img, rx, ry, rw, rh), st = Math.max(1, Math.round(s0 * 0.02));
+    const wLo = box.w * (which === 'eq' ? 0.7 : 0.9), wHi = box.w * 1.1;
+    const sLo = Math.max(10, Math.floor(wLo / (1 + (cols - 1) * L.hi))), sHi = Math.min(rh, Math.ceil(wHi / (1 + (cols - 1) * L.lo)));
+    const gw = Math.ceil(rw / st), gh = Math.ceil(rh / st), R = new Float32Array(gw * gh);
+    const total = (f) => { let v = 0; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) v += ring(Math.round(f.x + c * f.p), Math.round(f.y + r * f.p), f.s); return v; };
+    const key = [img.width, img.height, rx, ry, rw, rh].join(), last = lastFit[which];
+    let best = null;
+    if (last && last.key === key) { const v = total(last.f); if (v > last.f.v * 0.9 && v < last.f.v * 1.1) best = { ...last.f, v }; }
+    const starts = [];
+    if (!best) for (let s = sLo; s <= sHi; s += st) {
+      const nx = Math.floor((rw - s) / st) + 1, ny = Math.floor((rh - s) / st) + 1; if (nx < 1 || ny < 1) continue;
+      let best = null;
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) R[j * gw + i] = ring(i * st, j * st, s, st);
+      const pStep = st / Math.max(1, cols - 1);
+      for (let p = Math.max(L.lo * s, (wLo - s) / (cols - 1)); p <= Math.min(L.hi * s, (wHi - s) / (cols - 1)); p += pStep) {
+        const off = []; for (let c = 0; c < cols; c++) off.push(Math.round(c * p / st));
+        const offY = []; for (let r = 0; r < rows; r++) offY.push(Math.round(r * p / st) * gw);
+        // the inventory box is drawn on the slots themselves, so never slide by a whole slot
+        const iMax = Math.min(nx - 1 - off[cols - 1], which === 'inv' ? Math.round(2 * pad / st) : 1e9);
+        const jMax = Math.min(ny - 1 - offY[rows - 1] / gw, which === 'inv' ? Math.round(2 * pad / st) : 1e9);
+        for (let j = 0; j <= jMax; j++) for (let i = 0; i <= iMax; i++) {
+          let v = 0; const o = j * gw + i;
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) v += R[o + offY[r] + off[c]];
+          if (!best || v > best.v) best = { v, x: i * st, y: j * st, s, p };
+        }
+      }
+      if (best) starts.push(best);
     }
-    return best;
-  }
-  // inventory: 8 x 3 slots edge to edge inside the box; the gap is ~9.5% of a tile
-  function gridSlots(img, box, cols = 8, rows = 3, gap = 12 / 126) {
-    const sx = box.w / (cols + (cols - 1) * gap), sy = box.h / (rows + (rows - 1) * gap);
-    const s = Math.round((sx + sy) / 2), r = Math.max(2, Math.round(s * 0.07)), out = [];
-    for (let row = 0; row < rows; row++) for (let c = 0; c < cols; c++) {
-      const t = refine(img, { x: Math.round(box.x + c * sx * (1 + gap)), y: Math.round(box.y + row * sy * (1 + gap)), s }, r);
-      out.push({ x: t.x, y: t.y, s: t.s, row, col: c, score: t.score });
+    if (!best && !starts.length) return null;
+    // the coarse grid can sit between pixels, so polish the best few sizes and keep the winner
+    for (const start of starts.sort((a, b) => b.v - a.v).slice(0, 5)) {
+      let cur = { ...start, v: total(start) };
+      for (let step = st; step >= 1;) {
+        const from = cur;
+        for (const dx of [-step, 0, step]) for (const dy of [-step, 0, step]) for (const ds of [-step, 0, step]) for (const dp of [-step, 0, step]) {
+          const f = { x: from.x + dx, y: from.y + dy, s: from.s + ds, p: from.p + dp / Math.max(1, cols - 1) };
+          f.v = total(f); if (f.v > cur.v + 1e-6) cur = f;
+        }
+        if (cur === from) step = step > 1 ? step >> 1 : 0;
+      }
+      if (!best || cur.v > best.v) best = cur;
+    }
+    if (best.v / nTiles < (which === 'eq' ? 9 : 3)) return null;
+    lastFit[which] = { key, f: best };
+    const out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const bx = Math.round(best.x + c * best.p), by = Math.round(best.y + r * best.p);
+      let t = { x: bx, y: by, v: ring(bx, by, best.s) };
+      for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) { const v = ring(bx + dx, by + dy, best.s); if (v > t.v + 0.5) t = { x: bx + dx, y: by + dy, v }; }
+      out.push({ x: rx + t.x, y: ry + t.y, s: best.s, ...(which === 'inv' ? { row: r } : {}), col: c, area: which });
     }
     return out;
   }
-  // equipped: four tiles in a row (soulstone + 3 glyphs); the box height is one tile
-  function rowSlots(img, box, n = 4) {
-    const s = Math.round(box.h), pitch = n > 1 ? (box.w - s) / (n - 1) : 0, r = Math.max(2, Math.round(s * 0.07)), out = [];
-    for (let i = 0; i < n; i++) { const t = refine(img, { x: Math.round(box.x + i * pitch), y: Math.round(box.y), s }, r); out.push({ x: t.x, y: t.y, s: t.s, col: i, score: t.score }); }
-    return out;
+  function slotsBox(l) {
+    const x = Math.min(...l.map(t => t.x)), y = Math.min(...l.map(t => t.y));
+    return { x, y, w: Math.max(...l.map(t => t.x + t.s)) - x, h: Math.max(...l.map(t => t.y + t.s)) - y };
   }
   function occupied(img, t) {   // a coloured or white frame on at least three corners
     const c = cornerColours(img, t); return Object.values(c).filter(Boolean).length >= 3;
@@ -4281,7 +4352,7 @@ const SSR = (() => {
     return best;
   }
 
-  return { nccBest, textGlyphs, gridSlots, rowSlots, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
+  return { nccBest, textGlyphs, plainSlots, fitSlots, slotsBox, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
 })();
 
 // === souls/engine ===
@@ -4672,7 +4743,7 @@ async function createSoulsApp(root) {
       it.tierCol = cols.BL;
       it.tier = SS_TIERS[cols.BL] ? SS_TIERS[cols.BL].v : 0;
     } else {
-      it.unrolled = Object.values(cols).every(c => c === 'white');
+      it.unrolled = Object.values(cols).filter(c => c === 'white').length >= (softMode ? 3 : 4);
     }
     it.check = it.aff.some(a => !a.ok) || (it.curse && !it.curse.ok) || (kind === 'glyph' && !it.tier);
     session.set(it.id, { nt, corners });
@@ -4740,6 +4811,7 @@ async function createSoulsApp(root) {
       const it = buildItem(k.kind, nt, cols, thumb(cv, t));
       if (k.stat) it.stat = k.stat;
       if (slot && slot.row !== undefined) it.slot = { row: slot.row + 1, col: slot.col + 1 };
+      if (slot && slot.area === 'eq') it.eqCol = slot.col;
       it.sig = itemSig(it);
       if (it.unrolled) { res.skipped++; return 'unrolled'; }
       (equipped ? res.equipped : res.inventory).push(it);
@@ -4761,17 +4833,21 @@ async function createSoulsApp(root) {
     const inv = areaPx(S.areas.inv, cv.width, cv.height), eq = areaPx(S.areas.eq, cv.width, cv.height);
     if (inv) {
       res.area = true;
-      res.pageNo = readPageNo(img, inv);
-      res.tileSize = Math.round(inv.w / (8 + 7 * 12 / 126));
-      for (const t of SSR.gridSlots(img, inv)) {
+      const fit = SSR.fitSlots(img, inv, 'inv'), slots = fit || SSR.plainSlots(inv, 'inv');
+      res.pageNo = readPageNo(img, fit ? SSR.slotsBox(fit) : inv);
+      res.tileSize = slots[0].s;
+      for (const t of slots) {
         if (!SSR.occupied(img, t)) { res.tiles.push({ t, status: 'empty' }); continue; }
         const st = processTile(cv, img, t, false, res, t); if (st === 'unread') res.unread++;
         res.tiles.push({ t, status: st });
       }
     }
     if (eq) {
-      for (const t of SSR.rowSlots(img, eq)) {
+      const fit = SSR.fitSlots(img, eq, 'eq');
+      res.eqMissing = true;
+      for (const t of fit || SSR.plainSlots(eq, 'eq')) {
         if (!SSR.occupied(img, t)) { res.tiles.push({ t, status: 'empty' }); continue; }
+        res.eqMissing = false;
         const st = processTile(cv, img, t, true, res, t); if (st === 'unread') res.unread++;
         res.tiles.push({ t, status: st });
       }
@@ -4837,7 +4913,9 @@ async function createSoulsApp(root) {
     // and the selection ring around the tapped item hides that item's real border colours
     if (res.viewer.length) { res.inventory = []; res.equipped = []; res.unknown = []; }
     if (res.equipped.length) {
-      S.equipped = res.equipped.map(it => ({ ...it, where: 'Equipped' }));
+      const missed = res.tiles.filter(x => x.t.area === 'eq' && (x.status === 'unread' || x.status === 'unknown')).map(x => x.t.col);
+      const kept = S.equipped.filter(it => missed.includes(it.eqCol));
+      S.equipped = res.equipped.concat(kept).map(it => ({ ...it, where: 'Equipped' })).sort((a, b) => (a.eqCol ?? 0) - (b.eqCol ?? 0));
       msg.push(`${res.equipped.length} equipped`);
     }
     const rescan = rescanId && S.pages.find(p => p.id === rescanId);
@@ -4884,6 +4962,7 @@ async function createSoulsApp(root) {
     }
     for (const u of res.unknown) { u.pageId = page ? page.id : null; unknown.push(u); }
     if (page && res.preview) pagePreview.set(page.id, res.preview);
+    if (res.eqMissing && !res.viewer.length) msg.push('the equipped row was not found in its box; scroll so your soulstone and 3 glyphs are inside it, or redraw it');
     if (res.area && !res.pageNo && (res.inventory.length || res.unknown.length)) msg.push('the page number above the inventory could not be read, so this was added as a new page (check the inventory box)');
     if (res.tileSize && res.tileSize < 56) msg.push(`the tiles are small in this capture (${res.tileSize} px); making the iPhone Mirroring window bigger reads more reliably`);
     if (res.unread) msg.push(`${res.unread} slot${res.unread > 1 ? 's' : ''} with an item could not be read (red in the preview); try Rescan, a larger mirroring window, or adjust the box`);
@@ -4930,11 +5009,29 @@ async function createSoulsApp(root) {
     }
     return { x: 0, y: 0, w: sw, h: sh };
   }
-  function drawBox(b, col, cols, rows, label) {
-    const s = V.s, x = (b.x - V.x) * s, y = (b.y - V.y) * s, w = b.w * s, h = b.h * s;
-    vctx.save(); vctx.lineWidth = 2; vctx.strokeStyle = col; vctx.setLineDash([6, 4]); vctx.strokeRect(x, y, w, h); vctx.setLineDash([]);
-    vctx.fillStyle = col; for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) vctx.fillRect(hx - 5, hy - 5, 10, 10);
-    vctx.font = '800 12px Manrope, system-ui, sans-serif'; vctx.fillText(label, x + 4, Math.max(12, y - 6));
+  const AREA_LOOK = { inv: { col: '#22E3FF', label: 'Inventory' }, eq: { col: '#FF7AD9', label: 'Equipped' } };
+  // a line with a dark edge, so it shows on both light and dark parts of the game
+  function strokeHalo(x, y, w, h, col, lw) {
+    vctx.lineJoin = 'round';
+    vctx.strokeStyle = 'rgba(0,0,0,.75)'; vctx.lineWidth = lw + 3; vctx.strokeRect(x, y, w, h);
+    vctx.strokeStyle = col; vctx.lineWidth = lw; vctx.strokeRect(x, y, w, h);
+  }
+  function drawArea(b, which) {
+    const { col, label } = AREA_LOOK[which], s = V.s, m = 5, read = drag && drag.which === which ? [] : shownTiles.filter(q => q.t.area === which);
+    const slots = read.length ? read : SSR.plainSlots(b, which).map(t => ({ t, status: '' }));
+    const x = (b.x - V.x) * s - m, y = (b.y - V.y) * s - m, w = b.w * s + 2 * m, h = b.h * s + 2 * m;
+    vctx.save();
+    for (const { t, status } of slots) {
+      const own = status === 'ok' || status === 'check' || status === 'unread' || status === 'unknown';
+      strokeHalo((t.x - V.x) * s, (t.y - V.y) * s, t.s * s, t.s * s, own ? STATUS_COL[status] : col, 2);
+    }
+    strokeHalo(x, y, w, h, col, 3);
+    for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+      vctx.fillStyle = '#04100f'; vctx.fillRect(hx - 7, hy - 7, 14, 14); vctx.fillStyle = col; vctx.fillRect(hx - 5, hy - 5, 10, 10);
+    }
+    vctx.font = '800 12px Manrope, system-ui, sans-serif'; vctx.textBaseline = 'middle';
+    const tw = vctx.measureText(label).width + 14, ty = y >= 24 ? y - 24 : y + h + 6;
+    vctx.fillStyle = col; vctx.fillRect(x + 8, ty, tw, 18); vctx.fillStyle = '#04100f'; vctx.fillText(label, x + 15, ty + 9.5);
     vctx.restore();
   }
   function drawPreview() {
@@ -4949,7 +5046,9 @@ async function createSoulsApp(root) {
     vctx.imageSmoothingQuality = 'high';
     vctx.drawImage(shown, r.x, r.y, r.w, r.h, 0, 0, w, h);
     for (const { t, status } of shownTiles) {
+      if (t.area && drag && drag.which === t.area) continue;
       paintTile(vctx, (t.x - r.x) * s, (t.y - r.y) * s, t.s * s, status);
+      if (t.area) continue;                       // drawArea outlines these
       vctx.lineWidth = status === 'unread' ? 3 : status === 'ok' || status === 'check' || status === 'unknown' ? 2 : 1;
       vctx.strokeStyle = STATUS_COL[status] || STATUS_COL.skip;
       if (status === 'empty') vctx.setLineDash([3, 3]);
@@ -4958,8 +5057,8 @@ async function createSoulsApp(root) {
     }
     const inv = areaPx(drag && drag.which === 'inv' ? drag.box : S.areas.inv, shown.width, shown.height);
     const eq = areaPx(drag && drag.which === 'eq' ? drag.box : S.areas.eq, shown.width, shown.height);
-    if (inv) drawBox(inv, '#58b0ff', 8, 3, 'Inventory');
-    if (eq) drawBox(eq, '#8ed8e8', 4, 1, 'Equipped');
+    if (inv) drawArea(inv, 'inv');
+    if (eq) drawArea(eq, 'eq');
   }
   function showCanvas(cv, tiles) {
     shown = cv; shownTiles = tiles || [];
@@ -4981,15 +5080,15 @@ async function createSoulsApp(root) {
     addRead(res, how, cv);
   }
   const AREA_HINT = {
-    inv: 'Drag a box from the outer top-left corner of the first inventory slot to the outer bottom-right corner of the last one (all 8 × 3 slots, empty ones too).',
-    eq: 'Drag a box around your equipped soulstone and 3 glyphs: from the top-left corner of the soulstone tile to the bottom-right corner of the last glyph tile.',
+    inv: 'Drag a box from the outer top-left corner of the first inventory slot to the outer bottom-right corner of the last one (all 8 × 3 slots, empty ones too). It does not have to be exact: the grid snaps onto the slots.',
+    eq: 'Drag a box around your equipped soulstone and 3 glyphs: from the top-left corner of the soulstone tile to the bottom-right corner of the last glyph tile. It does not have to be exact: the grid snaps onto the tiles.',
   };
   function renderAreas() {
     $('ssClearAreas').hidden = !(S.areas.inv || S.areas.eq);
     $('ssSetInv').textContent = drawMode === 'inv' ? 'Drawing… (Esc to cancel)' : S.areas.inv ? 'Redraw Inventory Area' : 'Set Inventory Area';
     $('ssSetEq').textContent = drawMode === 'eq' ? 'Drawing… (Esc to cancel)' : S.areas.eq ? 'Redraw Equipped Area' : 'Set Equipped Area';
     $('ssAreaHint').textContent = drawMode ? AREA_HINT[drawMode]
-      : (S.areas.inv || S.areas.eq) ? 'Drag inside a box to move it or drag a corner to resize it. Tiles: green ✓ = read, yellow ? = check, red ✕ = has an item but could not be read, grey = scanned but not a glyph or soulstone, dashed = empty.'
+      : (S.areas.inv || S.areas.eq) ? 'Drag inside a box to move it or drag a corner to resize it. Tiles: green ✓ = read, yellow ? = check, red ✕ = has an item but could not be read, grey = scanned but not a glyph or soulstone, outline only = empty.'
       : '';
     view.style.cursor = drawMode ? 'crosshair' : '';
   }
@@ -5370,7 +5469,12 @@ async function createSoulsApp(root) {
   const endDrag = () => {
     if (!drag) return;
     const d = drag; drag = null;
-    if (d.box && d.box.w * shown.width > 20 && d.box.h * shown.height > 12) { S.areas[d.which] = d.box; drawMode = null; }
+    if (d.box && d.box.w * shown.width > 20 && d.box.h * shown.height > 12) {
+      const img = shown.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, shown.width, shown.height);
+      const fit = SSR.fitSlots(img, areaPx(d.box, shown.width, shown.height), d.which);
+      S.areas[d.which] = fit ? frac(SSR.slotsBox(fit)) : d.box; drawMode = null;   // snap onto the tiles
+      liveRead = null;
+    }
     afterAreaChange();
   };
   on(view, 'pointerup', endDrag); on(view, 'pointercancel', endDrag);
