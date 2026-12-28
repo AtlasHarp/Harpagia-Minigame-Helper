@@ -4787,7 +4787,8 @@ async function createSoulsApp(root) {
     c.width = Math.round((box.w + pad * 2) * sc); c.height = Math.round((box.h + pad * 2) * sc);
     const x = c.getContext('2d'); x.drawImage(cv, box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2, 0, 0, c.width, c.height);
     for (const { t, status } of res.tiles) {
-      const col = STATUS_COL[status]; if (!col || status === 'skip') continue;
+      const col = STATUS_COL[status]; if (!col) continue;
+      paintTile(x, (t.x - box.x + pad) * sc, (t.y - box.y + pad) * sc, t.s * sc, status);
       x.strokeStyle = col; x.lineWidth = status === 'unread' ? 3 : 2; if (status === 'empty') x.setLineDash([3, 3]);
       x.strokeRect((t.x - box.x + pad) * sc - 1, (t.y - box.y + pad) * sc - 1, t.s * sc + 2, t.s * sc + 2); x.setLineDash([]);
     }
@@ -4875,6 +4876,18 @@ async function createSoulsApp(root) {
   // ---------- preview ----------
   const stage = $('ssStage'), view = $('ssView'), vctx = view.getContext('2d'), video = $('ssVideo');
   let shown = null, shownTiles = [], V = null, drawMode = null, drag = null;
+  // see-through fill over each scanned tile: colour = result, grey = scanned but not a glyph/soulstone
+  const STATUS_FILL = { ok: 'rgba(73,208,140,.42)', check: 'rgba(241,196,15,.45)', unknown: 'rgba(88,176,255,.42)', unread: 'rgba(231,76,60,.5)', unrolled: 'rgba(120,128,138,.6)', skip: 'rgba(120,128,138,.6)' };
+  function paintTile(ctx, x, y, w, status) {
+    const f = STATUS_FILL[status];
+    if (f) { ctx.fillStyle = f; ctx.fillRect(x, y, w, w); }
+    if (status === 'ok' || status === 'check' || status === 'unread' || status === 'unknown') {
+      ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = Math.max(2, w * 0.05);
+      ctx.font = `900 ${Math.max(10, Math.round(w * 0.42))}px Manrope, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const m = { ok: '✓', check: '?', unread: '✕', unknown: '?' }[status];
+      ctx.strokeText(m, x + w / 2, y + w / 2); ctx.fillText(m, x + w / 2, y + w / 2); ctx.restore();
+    }
+  }
   const STATUS_COL = { ok: '#49D08C', check: '#F1C40F', unknown: '#58b0ff', unrolled: 'rgba(255,255,255,.35)', skip: 'rgba(255,255,255,.18)', empty: 'rgba(255,255,255,.22)', unread: '#E74C3C' };
   const work = document.createElement('canvas');
   function viewRegion() {
@@ -4909,7 +4922,7 @@ async function createSoulsApp(root) {
     vctx.imageSmoothingQuality = 'high';
     vctx.drawImage(shown, r.x, r.y, r.w, r.h, 0, 0, w, h);
     for (const { t, status } of shownTiles) {
-      if (status === 'skip' && (S.areas.inv || S.areas.eq)) continue;
+      paintTile(vctx, (t.x - r.x) * s, (t.y - r.y) * s, t.s * s, status);
       vctx.lineWidth = status === 'unread' ? 3 : status === 'ok' || status === 'check' || status === 'unknown' ? 2 : 1;
       vctx.strokeStyle = STATUS_COL[status] || STATUS_COL.skip;
       if (status === 'empty') vctx.setLineDash([3, 3]);
@@ -4949,7 +4962,7 @@ async function createSoulsApp(root) {
     $('ssSetInv').textContent = drawMode === 'inv' ? 'Drawing… (Esc to cancel)' : S.areas.inv ? 'Redraw Inventory Area' : 'Set Inventory Area';
     $('ssSetEq').textContent = drawMode === 'eq' ? 'Drawing… (Esc to cancel)' : S.areas.eq ? 'Redraw Equipped Area' : 'Set Equipped Area';
     $('ssAreaHint').textContent = drawMode ? AREA_HINT[drawMode]
-      : (S.areas.inv || S.areas.eq) ? 'Drag inside a box to move it or drag a corner to resize it. Slots: green = read, yellow = check, red = has an item but could not be read, dashed = empty.'
+      : (S.areas.inv || S.areas.eq) ? 'Drag inside a box to move it or drag a corner to resize it. Tiles: green ✓ = read, yellow ? = check, red ✕ = has an item but could not be read, grey = scanned but not a glyph or soulstone, dashed = empty.'
       : '';
     view.style.cursor = drawMode ? 'crosshair' : '';
   }
@@ -5101,7 +5114,7 @@ async function createSoulsApp(root) {
       ${pagePreview.has(p.id) ? `<button class="btn btn-ghost ss-xs" type="button" data-pview="${p.id}">${openPreview === p.id ? 'Hide' : 'Preview'}</button>` : ''}
       <button class="btn btn-ghost ss-xs" type="button" data-prescan="${p.id}">${rescanId === p.id ? 'Cancel' : 'Rescan'}</button>
       <button class="ss-x" data-pdel="${p.id}" type="button" aria-label="Remove page ${p.n}">×</button></span>`).join('')}</div>
-      ${openPreview && pagePreview.has(openPreview) ? `<div class="ss-pprev"><img src="${pagePreview.get(openPreview)}" alt="Last read of this page"><div class="hint">Green = read, yellow = check, red = has an item but could not be read, dashed = empty. Press Rescan to read this page again.</div></div>` : ''}` : '';
+      ${openPreview && pagePreview.has(openPreview) ? `<div class="ss-pprev"><img src="${pagePreview.get(openPreview)}" alt="Last read of this page"><div class="hint">Green ✓ = read, yellow ? = check, red ✕ = has an item but could not be read, grey = scanned but not a glyph or soulstone, dashed = empty. Press Rescan to read this page again.</div></div>` : ''}` : '';
     // soulstones first (they need points), then glyphs
     const stones = items.filter(x => x.it.kind === 'soulstone'), glyphs = items.filter(x => x.it.kind === 'glyph');
     $('ssItems').innerHTML = items.length ? `
