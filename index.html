@@ -4264,7 +4264,24 @@ const SSR = (() => {
     return out;
   }
 
-  return { textGlyphs, gridSlots, rowSlots, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
+
+  // shape match that ignores brightness and contrast: best normalised correlation of luminance over small shifts
+  function nccBest(cr, cs, tp, tw, th) {
+    const lum = (a, i) => a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
+    let tm = 0; const tl = new Float32Array(tw * th);
+    for (let i = 0; i < tw * th; i++) { tl[i] = lum(tp, i * 3); tm += tl[i]; } tm /= tw * th;
+    let tv = 0; for (let i = 0; i < tl.length; i++) { tl[i] -= tm; tv += tl[i] * tl[i]; }
+    let best = -1;
+    for (let dy = 0; dy + th <= cs; dy++) for (let dx = 0; dx + tw <= cs; dx++) {
+      let cm = 0; for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) cm += lum(cr, ((dy + y) * cs + dx + x) * 3); cm /= tw * th;
+      let num = 0, cv = 0;
+      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const c = lum(cr, ((dy + y) * cs + dx + x) * 3) - cm, t = tl[y * tw + x]; num += c * t; cv += c * c; }
+      const r = num / Math.sqrt(cv * tv + 1e-6); if (r > best) best = r;
+    }
+    return best;
+  }
+
+  return { nccBest, textGlyphs, gridSlots, rowSlots, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
 })();
 
 // === souls/engine ===
@@ -4606,8 +4623,18 @@ async function createSoulsApp(root) {
       for (const x of SSR.rank(cr, SSR.CS, T.backup, softMode)) if (!seen.has(x.name) || x.d < seen.get(x.name)) seen.set(x.name, x.d);
       r = [...seen].map(([name, d]) => ({ name, d })).sort((a, b) => a.d - b.d);
     }
-    const best = r[0], gap = r[1] ? r[1].d - best.d : 99;
-    return { name: best.name, d: best.d, ok: best.d <= OK_D && gap >= OK_GAP };
+    let best = r[0]; const gap = r[1] ? r[1].d - best.d : 99;
+    let second = r.find(x => x.name !== best.name);
+    // close call between two in-game looks (e.g. grey Fortitude vs grey Juggernaut): decide on shape alone
+    if (second && gap < OK_GAP + 2 && best.d <= OK_D) {
+      const shape = (name) => Math.max(...pool.filter(t => t.name === name && !t.pen).map(t => SSR.nccBest(cr, SSR.CS, t.px, t.w, t.h)), -1);
+      const a = shape(best.name), b = shape(second.name);
+      if (a > -1 && b > -1 && Math.abs(a - b) >= 0.08) {
+        if (b > a) { const t = best; best = second; second = t; }
+        return { name: best.name, d: best.d, gap: OK_GAP, second: second.name, ok: true };
+      }
+    }
+    return { name: best.name, d: best.d, gap, second: second && second.name, ok: best.d <= OK_D && gap >= OK_GAP };
   }
   // `limit` is looser for slots inside an area box: we already know a real item is there
   function matchCentre(nt, limit = OK_D) {
@@ -4635,7 +4662,7 @@ async function createSoulsApp(root) {
       if (SSR.spread(corners[c]) < 30) continue;               // empty corner (fewer affixes)
       const m = matchCorner(corners[c], 'aff');
       const pts = kind === 'glyph' ? (SS_GLYPH_PTS[cols[c]] ?? null) : null;
-      it.aff.push({ name: m.name, col: cols[c], pts, ok: m.ok && (kind !== 'glyph' || pts !== null), corner: c });
+      it.aff.push({ name: m.name, col: cols[c], pts, ok: m.ok && (kind !== 'glyph' || pts !== null), corner: c, d: +m.d.toFixed(1), gap: +m.gap.toFixed(1), second: m.second });
     }
     if (SSR.spread(corners.BR) >= 30) {
       const m = matchCorner(corners.BR, 'curse');
@@ -5150,7 +5177,7 @@ async function createSoulsApp(root) {
     const oldSig = it.sig;
     it.aff.forEach((a, i) => {
       const n = get('aff' + i);
-      if (n && n !== a.name && sess && sess.corners[a.corner]) S.learned.aff.push([n, toB64(SSR.innerOf(sess.corners[a.corner], SSR.CS, SSR.TS))]);
+      if (n && (n !== a.name || !a.ok) && sess && sess.corners[a.corner]) S.learned.aff.push([n, toB64(SSR.innerOf(sess.corners[a.corner], SSR.CS, SSR.TS))]);
       if (n) a.name = n;
       if (it.kind === 'glyph') { const p = Number(get('p' + i)); if (p) a.pts = p; }
       a.ok = true;
