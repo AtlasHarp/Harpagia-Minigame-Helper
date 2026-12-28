@@ -641,6 +641,11 @@ body::after{
 .ss-tag{ background:rgba(73,208,140,.15); color:#8fdcb4; border-radius:6px; padding:0 6px; letter-spacing:.02em; }
 .ss-pill.ss-est{ color:#F1C40F; border-color:rgba(241,196,15,.45); }
 .ss-confirm{ margin:0 0 12px; }
+.ss-xs{ padding:3px 8px !important; font-size:12px; }
+.ss-page.is-rescan{ border-color:#F1C40F; }
+.ss-pprev{ margin:-4px 0 12px; }
+.ss-pprev img{ max-width:100%; border-radius:10px; display:block; }
+.ss-stage canvas:focus-visible{ outline:2px solid var(--blue); }
 .ss-fold{ margin-top:12px; }
 .ss-fold > summary{ cursor:pointer; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#9eb6c8; margin-bottom:8px; }
 .ss-build .hint, .ss-settings .hint, #ssItemsCard .hint{ text-align:left; }
@@ -3902,10 +3907,10 @@ const SSR = (() => {
   const CEN0 = 18, CEN1 = 46, CENS = CEN1 - CEN0;       // centre crop: 28x28
   const TS = 17, CTS = 22;                              // template sizes (corner, centre)
 
-  function hsvName(r, g, b) {
+  function hsvName(r, g, b, soft) {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-    if (mn >= 200 && d < 40) return 'white';
-    if (d < 60 || mx < 120) return null;
+    if (mn >= (soft ? 135 : 200) && d < 40) return 'white';
+    if (d < (soft ? 32 : 60) || mx < (soft ? 92 : 120)) return null;
     let h;
     if (mx === r) h = ((g - b) / d) % 6;
     else if (mx === g) h = (b - r) / d + 2;
@@ -3991,6 +3996,36 @@ const SSR = (() => {
 
   // ---- frame colours per corner ----
   function cornerColours(img, t) {
+    const { width: W, height: H, data: D } = img;
+    const band = Math.max(2, Math.round(t.s * 0.04)), inward = Math.max(1, Math.round(t.s * 0.015));
+    const at = (x, y) => { x = Math.max(0, Math.min(W - 1, x | 0)); y = Math.max(0, Math.min(H - 1, y | 0)); return (y * W + x) * 4; };
+    // sample each corner's border only on the stretch nearer the middle of the side (34-47% from the corner):
+    // the corner icons sit closer to the corners, and on soft video their colour bleeds into the frame
+    // p(u, j): point u along the edge from the corner, j across it (j < 0 = outside the tile)
+    const edge = (p) => {
+      const c = {}, a = Math.round(s * 0.34), b = Math.round(s * 0.47);
+      for (let u = a; u <= b; u++) {
+        let best = null, bs = -1;
+        for (let j = -band; j <= inward; j++) {
+          const q = p(u, j), r = D[q], g = D[q + 1], bb = D[q + 2];
+          const mx = Math.max(r, g, bb), mn = Math.min(r, g, bb), sc = Math.max(mx - mn, mn >= 135 ? 40 + mn / 10 : 0);
+          if (sc > bs) { bs = sc; best = q; }
+        }
+        const n = hsvName(D[best], D[best + 1], D[best + 2], true);
+        if (n) c[n] = (c[n] || 0) + 1;
+      }
+      return c;
+    };
+    const { x, y, s } = t, o = Math.max(1, Math.round(s * 0.011)), R = x + s - 1 - o, B = y + s - 1 - o, L = x + o, Tp = y + o;
+    const merge = (a, b) => { const m = { ...a }; for (const k in b) m[k] = (m[k] || 0) + b[k]; let best = null, bn = 0; for (const k in m) if (m[k] > bn) { bn = m[k]; best = k; } return best; };
+    return {
+      TL: merge(edge((u, j) => at(x + u, Tp + j)), edge((u, j) => at(L + j, y + u))),
+      TR: merge(edge((u, j) => at(x + s - 1 - u, Tp + j)), edge((u, j) => at(R - j, y + u))),
+      BL: merge(edge((u, j) => at(x + u, B - j)), edge((u, j) => at(L + j, y + s - 1 - u))),
+      BR: merge(edge((u, j) => at(x + s - 1 - u, B - j)), edge((u, j) => at(R - j, y + s - 1 - u))),
+    };
+  }
+  function cornerColoursSharp(img, t) {
     const { width: W, data: D } = img;
     const th = Math.max(2, Math.round(t.s * 0.022));
     const vote = (x0, y0, x1, y1) => {
@@ -4059,10 +4094,22 @@ const SSR = (() => {
     let mn = 255, mx = 0; for (let i = 0; i < cr.length; i += 3) { const v = (cr[i] + cr[i + 1] + cr[i + 2]) / 3; if (v < mn) mn = v; if (v > mx) mx = v; }
     return mx - mn;
   }
-  // templates: [{name, w, h, px}] ; returns sorted [{name, d}]
-  function rank(cr, cs, templates) {
+  function boxBlur(px, w, h) {
+    const out = new Uint8Array(px.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) {
+      let s = 0, n = 0;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) { s += px[(yy * w + xx) * 3 + k]; n++; }
+      out[(y * w + x) * 3 + k] = s / n;
+    }
+    return out;
+  }
+  const softCache = new WeakMap();
+  const softOf = (t) => { let p = softCache.get(t); if (!p) { p = boxBlur(t.px, t.w, t.h); softCache.set(t, p); } return p; };
+  // templates: [{name, w, h, px}] ; returns sorted [{name, d}]. soft: compare blurred copies (small or soft tiles)
+  function rank(cr, cs, templates, soft) {
     const best = {};
-    for (const t of templates) { const d = slideSad(cr, cs, t.px, t.w, t.h) + (t.pen || 0); if (best[t.name] === undefined || d < best[t.name]) best[t.name] = d; }
+    if (soft) cr = boxBlur(cr, cs, cs);
+    for (const t of templates) { const d = slideSad(cr, cs, soft ? softOf(t) : t.px, t.w, t.h) + (t.pen || 0); if (best[t.name] === undefined || d < best[t.name]) best[t.name] = d; }
     return Object.entries(best).map(([name, d]) => ({ name, d })).sort((a, b) => a.d - b.d);
   }
 
@@ -4121,7 +4168,103 @@ const SSR = (() => {
     return out;
   }
 
-  return { GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
+
+  // ---- reading slots inside a box the user drew (works on soft video frames) ----
+  // how frame-like the ring of a square is: saturated or bright-grey pixels along its four edges
+  function ringScore(img, x, y, s) {
+    const { width: W, height: H, data: D } = img; let sum = 0, n = 0;
+    const step = Math.max(1, Math.round(s / 40));
+    const px = (xx, yy) => { xx = Math.max(0, Math.min(W - 1, Math.round(xx))); yy = Math.max(0, Math.min(H - 1, Math.round(yy))); const p = (yy * W + xx) * 4;
+      const r = D[p], g = D[p + 1], b = D[p + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return Math.max(mx - mn, mn >= 120 ? mn - 60 : 0); };
+    for (let k = s * 0.1; k < s * 0.9; k += step) {
+      sum += px(x + k, y + 1) + px(x + k, y + s - 2) + px(x + 1, y + k) + px(x + s - 2, y + k); n += 4;
+    }
+    return sum / n;
+  }
+  function refine(img, t, r) {
+    let best = { ...t, score: ringScore(img, t.x, t.y, t.s) };
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) for (const ds of [-1, 0, 1]) {
+      const sc = ringScore(img, t.x + dx, t.y + dy, t.s + ds * Math.max(1, Math.round(t.s * 0.01)));
+      if (sc > best.score) best = { x: t.x + dx, y: t.y + dy, s: t.s + ds * Math.max(1, Math.round(t.s * 0.01)), score: sc };
+    }
+    return best;
+  }
+  // inventory: 8 x 3 slots edge to edge inside the box; the gap is ~9.5% of a tile
+  function gridSlots(img, box, cols = 8, rows = 3, gap = 12 / 126) {
+    const sx = box.w / (cols + (cols - 1) * gap), sy = box.h / (rows + (rows - 1) * gap);
+    const s = Math.round((sx + sy) / 2), r = Math.max(2, Math.round(s * 0.07)), out = [];
+    for (let row = 0; row < rows; row++) for (let c = 0; c < cols; c++) {
+      const t = refine(img, { x: Math.round(box.x + c * sx * (1 + gap)), y: Math.round(box.y + row * sy * (1 + gap)), s }, r);
+      out.push({ x: t.x, y: t.y, s: t.s, row, col: c, score: t.score });
+    }
+    return out;
+  }
+  // equipped: four tiles in a row (soulstone + 3 glyphs); the box height is one tile
+  function rowSlots(img, box, n = 4) {
+    const s = Math.round(box.h), pitch = n > 1 ? (box.w - s) / (n - 1) : 0, r = Math.max(2, Math.round(s * 0.07)), out = [];
+    for (let i = 0; i < n; i++) { const t = refine(img, { x: Math.round(box.x + i * pitch), y: Math.round(box.y), s }, r); out.push({ x: t.x, y: t.y, s: t.s, col: i, score: t.score }); }
+    return out;
+  }
+  function occupied(img, t) {   // a coloured or white frame on at least three corners
+    const c = cornerColours(img, t); return Object.values(c).filter(Boolean).length >= 3;
+  }
+
+
+  // ---- white text glyphs in a rectangle (the "3/4" page indicator above the inventory) ----
+  function textGlyphs(img, rect) {
+    const { width: W, data: D } = img;
+    const X0 = Math.max(0, Math.round(rect.x)), Y0 = Math.max(0, Math.round(rect.y));
+    const mw = Math.min(img.width, Math.round(rect.x + rect.w)) - X0, mh = Math.min(img.height, Math.round(rect.y + rect.h)) - Y0;
+    if (mw < 6 || mh < 6) return [];
+    const mask = new Uint8Array(mw * mh);
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+      const p = ((Y0 + y) * W + X0 + x) * 4, r = D[p], g = D[p + 1], b = D[p + 2];
+      if (Math.min(r, g, b) >= 150 && Math.max(r, g, b) - Math.min(r, g, b) < 60) mask[y * mw + x] = 1;
+    }
+    // tallest band of rows with text
+    const rowC = new Array(mh).fill(0); for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) rowC[y] += mask[y * mw + x];
+    let best = null, st = -1;
+    for (let y = 0; y <= mh; y++) { if (y < mh && rowC[y]) { if (st < 0) st = y; } else if (st >= 0) { if (!best || y - st > best[1] - best[0]) best = [st, y - 1]; st = -1; } }
+    if (!best) return [];
+    const [ry0, ry1] = best, bandH = ry1 - ry0 + 1;
+    // connected pieces (the slash leans over the next digit, so columns alone would merge them)
+    const lab = new Int32Array(mw * mh), stack = [], comps = [];
+    for (let y0 = ry0; y0 <= ry1; y0++) for (let x0 = 0; x0 < mw; x0++) {
+      const s0 = y0 * mw + x0; if (!mask[s0] || lab[s0]) continue;
+      const id = comps.length + 1; lab[s0] = id; stack.length = 0; stack.push(s0);
+      let bx0 = x0, bx1 = x0, by0 = y0, by1 = y0;
+      while (stack.length) {
+        const q = stack.pop(), qx = q % mw, qy = (q - qx) / mw;
+        if (qx < bx0) bx0 = qx; if (qx > bx1) bx1 = qx; if (qy < by0) by0 = qy; if (qy > by1) by1 = qy;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = qx + dx, ny = qy + dy; if (nx < 0 || nx >= mw || ny < ry0 || ny > ry1) continue;
+          const n = ny * mw + nx; if (mask[n] && !lab[n]) { lab[n] = id; stack.push(n); }
+        }
+      }
+      comps.push({ id, bx0, bx1, by0, by1 });
+    }
+    const out = [];
+    for (const c of comps.sort((p, q) => (p.bx0 + p.bx1) - (q.bx0 + q.bx1))) {
+      if (c.by1 - c.by0 + 1 < bandH * 0.5) continue;            // underline, dots
+      const m2 = new Uint8Array(mw * mh);
+      for (let y = c.by0; y <= c.by1; y++) for (let x = c.bx0; x <= c.bx1; x++) if (lab[y * mw + x] === c.id) m2[y * mw + x] = 1;
+      // strip an underline joined to the bottom of the character: full-width rows, then the gap above them
+      const cw = c.bx1 - c.bx0 + 1, rowN = (y) => { let n = 0; for (let x = c.bx0; x <= c.bx1; x++) n += m2[y * mw + x]; return n; };
+      let by1 = c.by1;
+      if (cw >= 4 && rowN(by1) >= cw * 0.85) {
+        while (by1 > c.by0 && rowN(by1) >= cw * 0.7) by1--;
+        const cut = by1; while (by1 > c.by0 && rowN(by1) < cw * 0.5 && cut - by1 < 3) by1--;
+        if (by1 - c.by0 + 1 < (c.by1 - c.by0 + 1) * 0.6) by1 = c.by1;   // was not an underline after all
+      }
+      let bx0 = c.bx1, bx1 = c.bx0;
+      for (let y = c.by0; y <= by1; y++) for (let x = c.bx0; x <= c.bx1; x++) if (m2[y * mw + x]) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; }
+      if (bx1 < bx0) continue;
+      out.push({ ...glyphVec(m2, mw, bx0, c.by0, bx1, by1), x: X0 + bx0 });
+    }
+    return out;
+  }
+
+  return { textGlyphs, gridSlots, rowSlots, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
 })();
 
 // === souls/engine ===
@@ -4257,6 +4400,8 @@ async function soulsInit(root) {
         <h3>How to Use</h3>
         <ul>
           <li>Open the <strong>Gear</strong> screen. Take a screenshot of each inventory page, or capture your mirrored screen here and flip through the pages.</li>
+          <li><strong>When capturing, set the areas first.</strong> Press <strong>Set Inventory Area</strong> and drag a box around all 24 inventory slots (empty ones too), edge to edge. Do the same with <strong>Set Equipped Area</strong> around your soulstone and 3 glyphs. The reader then knows where every slot is, which works far better on a soft video picture. The boxes are remembered.</li>
+          <li>If a page looks short, press <strong>Rescan</strong> on it and show that page again. Each page's preview shows which slots were read.</li>
           <li>Add the screens with <strong>Open Screenshots</strong>, paste (Ctrl/⌘ V), drop, or <strong>Add This Screen</strong> while capturing. Your equipped soulstone and glyphs are read from the same screen.</li>
           <li>Glyphs are read straight from the tile: the top corners are the two affixes, bottom-left is the stat, bottom-right is the curse. The border colour by each corner is the points (green 1, blue 2, purple 3) or the stat tier.</li>
           <li>Soulstones only show a range of points by colour (green 1–3, blue 4–5, purple 6–7, orange 8–10). Builds use cautious estimates until a soulstone is confirmed, and the soulstones that could make your best build are listed for you to confirm.</li>
@@ -4282,12 +4427,20 @@ async function soulsInit(root) {
         <input type="file" id="ssFile" accept="image/*" multiple hidden>
       </div>
       <label class="ss-check" id="ssAutoWrap" hidden><input type="checkbox" id="ssAuto"> Add new pages automatically as I flip through them</label>
+      <div class="ss-row ss-tight" style="margin-top:10px">
+        <button class="btn btn-ghost ss-sm" id="ssSetInv" type="button">Set Inventory Area</button>
+        <button class="btn btn-ghost ss-sm" id="ssSetEq" type="button">Set Equipped Area</button>
+        <button class="btn btn-ghost ss-sm" id="ssClearAreas" type="button" hidden>Clear Areas</button>
+        <label class="ss-check" style="margin:0 0 0 6px"><input type="checkbox" id="ssZoom"> Zoom to inventory</label>
+      </div>
+      <div class="ss-note" id="ssRescanNote" hidden></div>
       <div class="ss-note" id="ssNote" hidden></div>
       <div class="ss-stage" id="ssStage">
-        <canvas id="ssView" hidden></canvas>
+        <canvas id="ssView" tabindex="0" hidden aria-label="Screen preview. Drag to draw or adjust an area box."></canvas>
         <div class="ss-empty" id="ssEmpty">Paste or drop a screenshot of the Gear screen here, or capture your mirrored phone window.</div>
         <video id="ssVideo" muted playsinline autoplay></video>
       </div>
+      <div class="hint" id="ssAreaHint"></div>
       <div class="hint" id="ssLast"></div>
     </section>
 
@@ -4367,12 +4520,15 @@ async function createSoulsApp(root) {
   let alive = true;
 
   // ---------- state ----------
-  const blank = () => ({ v: 1, pages: [], equipped: [], soulValues: {}, learned: { aff: [], curse: [], centre: [] },
+  const blank = () => ({ v: 1, pages: [], equipped: [], soulValues: {}, areas: {}, learned: { aff: [], curse: [], centre: [] },
     settings: { priority: [], mode: 'priority', stat: 'Any', glyphSlots: 3, grimSlots: 1, grimoires: [] } });
   let S = blank();
   try { const raw = localStorage.getItem(SS_KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch {}
   S.settings = Object.assign(blank().settings, S.settings || {});
   S.learned = Object.assign({ aff: [], curse: [], centre: [] }, S.learned || {});
+  S.areas = S.areas || {};
+  const pagePreview = new Map();   // page id -> data URL of the last read of that page (this session)
+  let rescanId = null;
   const save = () => { try { localStorage.setItem(SS_KEY, JSON.stringify(S)); } catch (e) { console.warn('Could not save Soulstone Builds data', e); } };
   const session = new Map();   // item id -> {nt, corners} for items read this session (used for learning)
   let unknown = [];            // tiles that look like glyphs/soulstones but have unfamiliar centre art
@@ -4401,6 +4557,27 @@ async function createSoulsApp(root) {
     }
   }
   const DIG = Object.fromEntries(Object.entries(SS_DIGITS).map(([k, s]) => { const [hex, a] = s.split('|'); return [k, { v: Float32Array.from(hex, c => parseInt(c, 16) / 15), a: +a }]; }));
+  // '0' and '/' never appear in the samples: draw simple stand-ins (a ring and a slash) on the same 12x18 grid
+  (() => {
+    const W = SSR.GW, H = SSR.GH, ring = new Float32Array(W * H), slash = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const nx = (x + 0.5 - W / 2) / (W / 2), ny = (y + 0.5 - H / 2) / (H / 2), r = Math.hypot(nx, ny);
+      ring[y * W + x] = r <= 1.02 && r >= 0.5 ? 1 : 0;
+      const lx = (1 - (y + 0.5) / H) * W; slash[y * W + x] = Math.abs(x + 0.5 - lx) < 2.2 ? 1 : 0;
+    }
+    if (!DIG['0']) DIG['0'] = { v: ring, a: 0.72 };
+    DIG['/'] = { v: slash, a: 0.36 };
+  })();
+  function readPageNo(img, inv) {
+    const s = inv.w / (8 + 7 * 12 / 126);
+    const gl = SSR.textGlyphs(img, { x: inv.x + inv.w / 2 - 0.62 * s, y: inv.y - 0.62 * s, w: 1.24 * s, h: 0.56 * s });
+    if (gl.length < 3 || gl.length > 5) return null;
+    const ch = gl.map(g => bestDigit(g, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '/']));
+    const txt = ch.map(c => c.c).join(''), m = /^(\d{1,2})\/(\d{1,2})$/.exec(txt);
+    if (!m || ch.some(c => c.d > 0.45)) return null;
+    const n = +m[1], total = +m[2];
+    return n >= 1 && n <= total && total <= 40 ? { n, total } : null;
+  }
   function bestDigit(g, cands) {
     let best = null;
     for (const c of cands) { const t = DIG[c]; if (!t) continue; let d = 0; for (let i = 0; i < t.v.length; i++) d += Math.abs(g.v[i] - t.v[i]); d = d / t.v.length + Math.abs(g.aspect - t.a) * 0.5; if (!best || d < best.d) best = { c, d }; }
@@ -4419,22 +4596,26 @@ async function createSoulsApp(root) {
 
   // ---------- reading a screen ----------
   const OK_D = 14, OK_GAP = 4;
+  let softMode = false;   // set per tile: small tiles are compared as blurred copies
   function matchCorner(cr, kind) {
     const pool = kind === 'aff' ? T.aff.concat(learnedT('aff', SSR.TS)) : T.curse.concat(learnedT('curse', SSR.TS));
-    let r = SSR.rank(cr, SSR.CS, pool);
+    let r = SSR.rank(cr, SSR.CS, pool, softMode);
     // only when the in-game crops are unsure, also try the drawn icons (covers affixes not seen yet)
     if (kind === 'aff' && !(r[0].d <= 10 && r[1] && r[1].d - r[0].d >= OK_GAP)) {
       const seen = new Map(r.map(x => [x.name, x.d]));
-      for (const x of SSR.rank(cr, SSR.CS, T.backup)) if (!seen.has(x.name) || x.d < seen.get(x.name)) seen.set(x.name, x.d);
+      for (const x of SSR.rank(cr, SSR.CS, T.backup, softMode)) if (!seen.has(x.name) || x.d < seen.get(x.name)) seen.set(x.name, x.d);
       r = [...seen].map(([name, d]) => ({ name, d })).sort((a, b) => a.d - b.d);
     }
     const best = r[0], gap = r[1] ? r[1].d - best.d : 99;
     return { name: best.name, d: best.d, ok: best.d <= OK_D && gap >= OK_GAP };
   }
-  function matchCentre(nt) {
+  // `limit` is looser for slots inside an area box: we already know a real item is there
+  function matchCentre(nt, limit = OK_D) {
     const cr = SSR.centreCrop(nt);
-    const r = SSR.rank(cr, SSR.CENS, T.centre.concat(learnedT('centre', SSR.CTS)));
-    return r[0] && r[0].d <= OK_D ? r[0].name : null;
+    const r = SSR.rank(cr, SSR.CENS, T.centre.concat(learnedT('centre', SSR.CTS)), softMode);
+    if (!r[0] || r[0].d > limit) return null;
+    const other = r.find(x => x.name !== r[0].name);
+    return limit > OK_D && other && other.d - r[0].d < 4 ? null : r[0].name;
   }
   const thumbCv = document.createElement('canvas'); thumbCv.width = thumbCv.height = 64;
   const thumbCtx = thumbCv.getContext('2d');
@@ -4477,9 +4658,10 @@ async function createSoulsApp(root) {
     const m = /^(\w+) Glyph$/.exec(label); if (m) return { kind: 'glyph', stat: m[1] };
     return null;
   }
-  function looksLikeItem(nt) {
+  function looksLikeItem(nt, slot) {
+    const lim = slot ? 22 : OK_D;
     const a = matchCorner(SSR.cornerCrop(nt, 'TL'), 'aff'), b = matchCorner(SSR.cornerCrop(nt, 'TR'), 'aff'), c = matchCorner(SSR.cornerCrop(nt, 'BR'), 'curse');
-    return a.d <= OK_D && b.d <= OK_D && c.d <= OK_D;
+    return a.d <= lim && b.d <= lim && c.d <= lim;
   }
 
   function scanTiles(cv) {
@@ -4488,6 +4670,12 @@ async function createSoulsApp(root) {
   }
   // cheap fingerprint of what is on screen: tile positions, frame colours and a coarse look at each tile
   function fingerprint(cv, pre) {
+    if (S.areas.inv) {   // coarse look at the inventory box
+      const b = areaPx(S.areas.inv, cv.width, cv.height), c = document.createElement('canvas'); c.width = 32; c.height = 12;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(cv, b.x, b.y, b.w, b.h, 0, 0, 32, 12);
+      const d = x.getImageData(0, 0, 32, 12).data; let s = ''; for (let i = 0; i < d.length; i += 4) s += ((d[i] >> 5) << 6 | (d[i + 1] >> 5) << 3 | d[i + 2] >> 5).toString(36);
+      return s;
+    }
     return pre.tiles.map(t => {
       const c = SSR.cornerColours(pre.img, t), nt = SSR.normTile(cv, t);
       let a = 0; for (let i = 0; i < nt.length; i += 97) a += nt[i];
@@ -4513,17 +4701,60 @@ async function createSoulsApp(root) {
     if (ri !== rows.length) return { kind: 'soulstone', fail: true, thumb: it.thumb };
     return { kind: 'soulstone', sig: it.sig, a: vals.slice(0, it.aff.length), c: it.curse ? vals[it.aff.length] : NaN, item: it };
   }
+  function areaPx(a, W, H) { return a ? { x: a.x * W, y: a.y * H, w: a.w * W, h: a.h * H } : null; }
+  const inBox = (t, b) => b && t.x + t.s / 2 > b.x && t.x + t.s / 2 < b.x + b.w && t.y + t.s / 2 > b.y && t.y + t.s / 2 < b.y + b.h;
+  // one tile -> item / unknown / skip; `slot` marks tiles we know are real slots (from an area box)
+  function processTile(cv, img, t, equipped, res, slot) {
+    softMode = t.s < 90;
+    const nt = SSR.normTile(cv, t);
+    const cols = SSR.cornerColours(img, t);
+    let label = matchCentre(nt, slot ? 24 : OK_D), k = kindOf(label);
+    if (k && k.kind !== 'ignore') {
+      const it = buildItem(k.kind, nt, cols, thumb(cv, t));
+      if (k.stat) it.stat = k.stat;
+      if (slot && slot.row !== undefined) it.slot = { row: slot.row + 1, col: slot.col + 1 };
+      it.sig = itemSig(it);
+      if (it.unrolled) { res.skipped++; return 'unrolled'; }
+      (equipped ? res.equipped : res.inventory).push(it);
+      return it.check ? 'check' : 'ok';
+    }
+    if (k && k.kind === 'ignore') { res.skipped++; return 'skip'; }
+    // only ask about a new item type when the tile is big enough to trust; small soft tiles are just unread
+    if (!k && !softMode && looksLikeItem(nt, slot)) {
+      res.unknown.push({ id: uid(), nt, cols, thumb: thumb(cv, t), equipped, slot, centre: SSR.innerOf(SSR.centreCrop(nt), SSR.CENS, SSR.CTS) });
+      return 'unknown';
+    }
+    res.skipped++;
+    // a coloured frame we could not read at all is worth pointing out
+    return slot && Object.values(cols).some(c => c && c !== 'white') ? 'unread' : 'skip';
+  }
   function readScreen(cv, pre) {
-    const { img, tiles } = pre || scanTiles(cv);
-    if (!tiles.length) return { tiles: [], equipped: [], inventory: [], unknown: [], skipped: 0 };
+    const { img, tiles: found } = pre || scanTiles(cv);
+    const res = { tiles: [], equipped: [], inventory: [], unknown: [], viewer: [], skipped: 0, unread: 0, area: false };
+    const inv = areaPx(S.areas.inv, cv.width, cv.height), eq = areaPx(S.areas.eq, cv.width, cv.height);
+    if (inv) {
+      res.area = true;
+      res.pageNo = readPageNo(img, inv);
+      res.tileSize = Math.round(inv.w / (8 + 7 * 12 / 126));
+      for (const t of SSR.gridSlots(img, inv)) {
+        if (!SSR.occupied(img, t)) { res.tiles.push({ t, status: 'empty' }); continue; }
+        const st = processTile(cv, img, t, false, res, t); if (st === 'unread') res.unread++;
+        res.tiles.push({ t, status: st });
+      }
+    }
+    if (eq) {
+      for (const t of SSR.rowSlots(img, eq)) {
+        if (!SSR.occupied(img, t)) { res.tiles.push({ t, status: 'empty' }); continue; }
+        const st = processTile(cv, img, t, true, res, t); if (st === 'unread') res.unread++;
+        res.tiles.push({ t, status: st });
+      }
+    }
+    const tiles = found.filter(t => !inBox(t, inv) && !inBox(t, eq));
+    if (!tiles.length) return res;
     const sizes = tiles.map(t => t.s), mn = Math.min(...sizes), mx = Math.max(...sizes);
     const split = mx > mn * 1.07 ? (mn + mx) / 2 : Infinity;
     const rowMates = (t) => tiles.filter(o => o !== t && Math.abs(o.y - t.y) < t.s * 0.3).length;
-    const res = { tiles: [], equipped: [], inventory: [], unknown: [], viewer: [], skipped: 0 };
     for (const t of tiles) {
-      const nt = SSR.normTile(cv, t);
-      const cols = SSR.cornerColours(img, t);
-      const label = matchCentre(nt), k = kindOf(label);
       // Inventory Viewer detail card: a tile alone in its row with coloured numbers beside it
       if (!rowMates(t)) {
         const rows = SSR.readCardNumbers(img, t);
@@ -4535,25 +4766,35 @@ async function createSoulsApp(root) {
         }
       }
       const equipped = t.s > split;
-      let status = 'skip';
-      if (k && k.kind !== 'ignore') {
-        const it = buildItem(k.kind, nt, cols, thumb(cv, t));
-        if (k.stat) it.stat = k.stat;
-        it.sig = itemSig(it);
-        if (it.unrolled) { res.skipped++; status = 'unrolled'; }
-        else { (equipped ? res.equipped : res.inventory).push(it); status = it.check ? 'check' : 'ok'; }
-      } else if (!k && looksLikeItem(nt)) {
-        res.unknown.push({ id: uid(), nt, cols, thumb: thumb(cv, t), equipped, centre: SSR.innerOf(SSR.centreCrop(nt), SSR.CENS, SSR.CTS) });
-        status = 'unknown';
-      } else res.skipped++;
-      res.tiles.push({ t, status });
+      if (equipped && eq) { res.tiles.push({ t, status: 'skip' }); continue; }    // the equipped box already covers these
+      if (!equipped && inv) { res.tiles.push({ t, status: 'skip' }); continue; }  // and the inventory box these
+      res.tiles.push({ t, status: processTile(cv, img, t, equipped, res, null) });
     }
     return res;
   }
 
   // ---------- adding screens ----------
   const pageSig = (items) => items.map(i => i.sig).join('#');
-  function addRead(res, how) {
+  // a small picture of the inventory area with each slot's status, kept for the page list
+  function makePreview(cv, res) {
+    const box = areaPx(S.areas.inv, cv.width, cv.height) || (() => {
+      const inv = res.tiles.filter(x => x.status !== 'skip' && !x.t.eq); if (!inv.length) return null;
+      const x0 = Math.min(...inv.map(x => x.t.x)), y0 = Math.min(...inv.map(x => x.t.y)), x1 = Math.max(...inv.map(x => x.t.x + x.t.s)), y1 = Math.max(...inv.map(x => x.t.y + x.t.s));
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    })();
+    if (!box) return null;
+    const pad = 6, sc = Math.min(1, 520 / box.w), c = document.createElement('canvas');
+    c.width = Math.round((box.w + pad * 2) * sc); c.height = Math.round((box.h + pad * 2) * sc);
+    const x = c.getContext('2d'); x.drawImage(cv, box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2, 0, 0, c.width, c.height);
+    for (const { t, status } of res.tiles) {
+      const col = STATUS_COL[status]; if (!col || status === 'skip') continue;
+      x.strokeStyle = col; x.lineWidth = status === 'unread' ? 3 : 2; if (status === 'empty') x.setLineDash([3, 3]);
+      x.strokeRect((t.x - box.x + pad) * sc - 1, (t.y - box.y + pad) * sc - 1, t.s * sc + 2, t.s * sc + 2); x.setLineDash([]);
+    }
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+  function addRead(res, how, cv) {
+    if (cv && !res.viewer.length) res.preview = makePreview(cv, res);
     let msg = [];
     const got = res.viewer.filter(c => c.sig), bad = res.viewer.filter(c => c.fail);
     for (const c of got) S.soulValues[c.sig] = { a: c.a, c: c.c, src: 'viewer' };
@@ -4571,7 +4812,39 @@ async function createSoulsApp(root) {
       S.equipped = res.equipped.map(it => ({ ...it, where: 'Equipped' }));
       msg.push(`${res.equipped.length} equipped`);
     }
-    if (res.inventory.length || res.unknown.some(u => !u.equipped)) {
+    const rescan = rescanId && S.pages.find(p => p.id === rescanId);
+    const byNo = !rescan && res.pageNo && S.pages.find(p => p.n === res.pageNo.n && p.byNo);
+    if (byNo || (res.pageNo && !rescan && res.area)) {
+      // the page number was read: update that page slot by slot (or start it)
+      page = byNo || { id: uid(), n: res.pageNo.n, byNo: true, sig: '', items: [] };
+      if (!byNo) {
+        // an earlier page added without a number but with the same contents becomes this page
+        const sig0 = pageSig(res.inventory), twin = sig0 && S.pages.find(p => !p.byNo && p.sig === sig0);
+        if (twin) { page = twin; page.n = res.pageNo.n; page.byNo = true; } else S.pages.push(page);
+      }
+      const before = page.items.length;
+      const bySlot = new Map(page.items.filter(i => i.slot).map(i => [i.slot.row + ',' + i.slot.col, i]));
+      for (const { t, status } of res.tiles) {
+        if (t.row === undefined) continue;
+        const key = (t.row + 1) + ',' + (t.col + 1);
+        if (status === 'empty') bySlot.delete(key);
+      }
+      let added = 0;
+      for (const it of res.inventory) {
+        if (!it.slot) continue;
+        const key = it.slot.row + ',' + it.slot.col, old = bySlot.get(key);
+        if (!old) added++;
+        if (!old || !it.check || old.check) bySlot.set(key, it);
+      }
+      page.items = [...bySlot.values()].sort((a, b) => a.slot.row - b.slot.row || a.slot.col - b.slot.col);
+      page.sig = pageSig(page.items);
+      msg.push(byNo ? `Page ${page.n} updated: ${countKinds(page.items)}${added ? ` (${added} new)` : ''}` : `Page ${page.n}: ${countKinds(page.items)}`);
+    } else if (rescan && (res.inventory.length || res.unknown.length)) {
+      const before = rescan.items.length;
+      rescan.items = res.inventory; rescan.sig = pageSig(res.inventory); page = rescan;
+      msg.push(`Page ${rescan.n} rescanned: ${countKinds(res.inventory)} (was ${before} item${before === 1 ? '' : 's'})`);
+      rescanId = null; renderRescan();
+    } else if (res.inventory.length || res.unknown.some(u => !u.equipped)) {
       const sig = pageSig(res.inventory);
       const dup = sig && S.pages.find(p => p.sig === sig);
       if (dup) { page = dup; msg.push(`Page ${dup.n} was already added`); }
@@ -4582,6 +4855,10 @@ async function createSoulsApp(root) {
       }
     }
     for (const u of res.unknown) { u.pageId = page ? page.id : null; unknown.push(u); }
+    if (page && res.preview) pagePreview.set(page.id, res.preview);
+    if (res.area && !res.pageNo && (res.inventory.length || res.unknown.length)) msg.push('the page number above the inventory could not be read, so this was added as a new page (check the inventory box)');
+    if (res.tileSize && res.tileSize < 56) msg.push(`the tiles are small in this capture (${res.tileSize} px); making the iPhone Mirroring window bigger reads more reliably`);
+    if (res.unread) msg.push(`${res.unread} slot${res.unread > 1 ? 's' : ''} with an item could not be read (red in the preview); try Rescan, a larger mirroring window, or adjust the box`);
     if (res.unknown.length) msg.push(`${res.unknown.length} new item type${res.unknown.length > 1 ? 's' : ''} to identify`);
     if (!res.tiles.length) msg.push('No items found. Make sure the inventory is on screen and not cut off');
     if (!msg.length) msg.push('nothing new on this screen');
@@ -4597,23 +4874,52 @@ async function createSoulsApp(root) {
 
   // ---------- preview ----------
   const stage = $('ssStage'), view = $('ssView'), vctx = view.getContext('2d'), video = $('ssVideo');
-  let shown = null, shownTiles = [];
+  let shown = null, shownTiles = [], V = null, drawMode = null, drag = null;
+  const STATUS_COL = { ok: '#49D08C', check: '#F1C40F', unknown: '#58b0ff', unrolled: 'rgba(255,255,255,.35)', skip: 'rgba(255,255,255,.18)', empty: 'rgba(255,255,255,.22)', unread: '#E74C3C' };
   const work = document.createElement('canvas');
+  function viewRegion() {
+    const sw = shown.width, sh = shown.height;
+    if ($('ssZoom').checked && !drag && !drawMode) {
+      const b = areaPx(S.areas.inv, sw, sh), e = areaPx(S.areas.eq, sw, sh);
+      const bs = [b, e].filter(Boolean);
+      if (bs.length) {
+        const x0 = Math.min(...bs.map(q => q.x)), y0 = Math.min(...bs.map(q => q.y)), x1 = Math.max(...bs.map(q => q.x + q.w)), y1 = Math.max(...bs.map(q => q.y + q.h));
+        const m = (x1 - x0) * 0.04;
+        return { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m), w: Math.min(sw, x1 + m) - Math.max(0, x0 - m), h: Math.min(sh, y1 + m) - Math.max(0, y0 - m) };
+      }
+    }
+    return { x: 0, y: 0, w: sw, h: sh };
+  }
+  function drawBox(b, col, cols, rows, label) {
+    const s = V.s, x = (b.x - V.x) * s, y = (b.y - V.y) * s, w = b.w * s, h = b.h * s;
+    vctx.save(); vctx.lineWidth = 2; vctx.strokeStyle = col; vctx.setLineDash([6, 4]); vctx.strokeRect(x, y, w, h); vctx.setLineDash([]);
+    vctx.fillStyle = col; for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) vctx.fillRect(hx - 5, hy - 5, 10, 10);
+    vctx.font = '800 12px Manrope, system-ui, sans-serif'; vctx.fillText(label, x + 4, Math.max(12, y - 6));
+    vctx.restore();
+  }
   function drawPreview() {
     if (!shown) return;
-    const sw = shown.width, sh = shown.height;
+    const r = viewRegion();
     const maxW = Math.max(200, stage.clientWidth - 2), maxH = Math.max(260, Math.min(window.innerHeight * 0.7, 900));
-    const s = Math.min(maxW / sw, maxH / sh, 1);
-    const w = Math.round(sw * s), h = Math.round(sh * s), dpr = window.devicePixelRatio || 1;
+    const s = Math.min(maxW / r.w, maxH / r.h, $('ssZoom').checked ? 4 : 1);
+    const w = Math.round(r.w * s), h = Math.round(r.h * s), dpr = window.devicePixelRatio || 1;
     view.width = Math.round(w * dpr); view.height = Math.round(h * dpr); view.style.width = w + 'px'; view.style.height = h + 'px';
+    V = { ...r, s, w, h };
     vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    vctx.drawImage(shown, 0, 0, w, h);
-    const COL = { ok: '#49D08C', check: '#F1C40F', unknown: '#58b0ff', unrolled: 'rgba(255,255,255,.35)', skip: 'rgba(255,255,255,.18)' };
+    vctx.imageSmoothingQuality = 'high';
+    vctx.drawImage(shown, r.x, r.y, r.w, r.h, 0, 0, w, h);
     for (const { t, status } of shownTiles) {
-      vctx.lineWidth = status === 'ok' || status === 'check' || status === 'unknown' ? 2 : 1;
-      vctx.strokeStyle = COL[status] || COL.skip;
-      vctx.strokeRect(t.x * s - 2, t.y * s - 2, t.s * s + 4, t.s * s + 4);
+      if (status === 'skip' && (S.areas.inv || S.areas.eq)) continue;
+      vctx.lineWidth = status === 'unread' ? 3 : status === 'ok' || status === 'check' || status === 'unknown' ? 2 : 1;
+      vctx.strokeStyle = STATUS_COL[status] || STATUS_COL.skip;
+      if (status === 'empty') vctx.setLineDash([3, 3]);
+      vctx.strokeRect((t.x - r.x) * s - 2, (t.y - r.y) * s - 2, t.s * s + 4, t.s * s + 4);
+      vctx.setLineDash([]);
     }
+    const inv = areaPx(drag && drag.which === 'inv' ? drag.box : S.areas.inv, shown.width, shown.height);
+    const eq = areaPx(drag && drag.which === 'eq' ? drag.box : S.areas.eq, shown.width, shown.height);
+    if (inv) drawBox(inv, '#58b0ff', 8, 3, 'Inventory');
+    if (eq) drawBox(eq, '#8ed8e8', 4, 1, 'Equipped');
   }
   function showCanvas(cv, tiles) {
     shown = cv; shownTiles = tiles || [];
@@ -4632,7 +4938,42 @@ async function createSoulsApp(root) {
     const res = readScreen(cv);
     showCanvas(cv, res.tiles);
     $('ssSrc').textContent = `Screenshot · ${cv.width}×${cv.height}`;
-    addRead(res, how);
+    addRead(res, how, cv);
+  }
+  const AREA_HINT = {
+    inv: 'Drag a box from the outer top-left corner of the first inventory slot to the outer bottom-right corner of the last one (all 8 × 3 slots, empty ones too).',
+    eq: 'Drag a box around your equipped soulstone and 3 glyphs: from the top-left corner of the soulstone tile to the bottom-right corner of the last glyph tile.',
+  };
+  function renderAreas() {
+    $('ssClearAreas').hidden = !(S.areas.inv || S.areas.eq);
+    $('ssSetInv').textContent = drawMode === 'inv' ? 'Drawing… (Esc to cancel)' : S.areas.inv ? 'Redraw Inventory Area' : 'Set Inventory Area';
+    $('ssSetEq').textContent = drawMode === 'eq' ? 'Drawing… (Esc to cancel)' : S.areas.eq ? 'Redraw Equipped Area' : 'Set Equipped Area';
+    $('ssAreaHint').textContent = drawMode ? AREA_HINT[drawMode]
+      : (S.areas.inv || S.areas.eq) ? 'Drag inside a box to move it or drag a corner to resize it. Slots: green = read, yellow = check, red = has an item but could not be read, dashed = empty.'
+      : '';
+    view.style.cursor = drawMode ? 'crosshair' : '';
+  }
+  function startDraw(which) {
+    if (!shown) { note('Capture your phone window or add a screenshot first, then draw the box on the preview.'); return; }
+    drawMode = drawMode === which ? null : which; renderAreas(); drawPreview();
+    if (drawMode) view.focus();
+  }
+  const toSrc = (e) => { const r = view.getBoundingClientRect(); return { x: V.x + (e.clientX - r.left) * (V.w / r.width) / V.s, y: V.y + (e.clientY - r.top) * (V.h / r.height) / V.s }; };
+  function hitArea(p) {
+    for (const which of ['inv', 'eq']) {
+      const b = areaPx(S.areas[which], shown.width, shown.height); if (!b) continue;
+      const tol = 12 / V.s;
+      for (const [cx, cy, c] of [[b.x, b.y, 'nw'], [b.x + b.w, b.y, 'ne'], [b.x, b.y + b.h, 'sw'], [b.x + b.w, b.y + b.h, 'se']])
+        if (Math.abs(p.x - cx) < tol && Math.abs(p.y - cy) < tol) return { which, mode: c, b };
+      if (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) return { which, mode: 'move', b };
+    }
+    return null;
+  }
+  function frac(b) { return { x: b.x / shown.width, y: b.y / shown.height, w: b.w / shown.width, h: b.h / shown.height }; }
+  function afterAreaChange() {
+    save(); renderAreas();
+    if (shown && shown !== work) { const res = readScreen(shown); shownTiles = res.tiles; }
+    drawPreview();
   }
   function note(html) { const n = $('ssNote'); n.innerHTML = html; n.hidden = !html; }
 
@@ -4658,7 +4999,7 @@ async function createSoulsApp(root) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('<strong>Screen capture is not available in this browser.</strong> Use Open Screenshots or paste a screenshot instead.'); return; }
     note('');
     let s;
-    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false }); }
+    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 4096 }, height: { max: 4096 } }, audio: false }); }
     catch { note('<strong>Capture did not start.</strong> Press Capture Window again and pick your mirrored phone window. On a Mac the browser may need Screen Recording permission (System Settings → Privacy &amp; Security).'); return; }
     if (!alive) { s.getTracks().forEach(t => t.stop()); return; }
     stopCapture();
@@ -4677,14 +5018,17 @@ async function createSoulsApp(root) {
       const pre = scanTiles(cv), fp = fingerprint(cv, pre);
       const steady = fp === lastPrint; lastPrint = fp;
       liveRead = { tiles: pre.tiles.map(t => ({ t, status: 'skip' })) };
-      if (!$('ssAuto').checked || !steady || addedPrints.has(fp) || !pre.tiles.length) return;
+      const hasArea = !!(S.areas.inv || S.areas.eq);
+      if (hasArea) liveRead = readScreen(cv, pre);       // with a box set, show slot status live
+      if (!$('ssAuto').checked || !steady || (addedPrints.has(fp) && !rescanId) || (!pre.tiles.length && !hasArea)) return;
       addedPrints.add(fp);                       // read each settled screen once
-      const res = readScreen(cv, pre);
+      const res = liveRead && liveRead.tiles && hasArea ? liveRead : readScreen(cv, pre);
       liveRead = res;
       const sig = pageSig(res.inventory);
-      if (sig && S.pages.some(p => p.sig === sig)) return;
+      if (!rescanId && !res.pageNo && sig && S.pages.some(p => p.sig === sig)) return;
+      if (res.area && !res.pageNo && !rescanId && !res.viewer.length) { liveRead = res; return; }   // wait for a frame where the page number reads
       if (!sig && !res.unknown.length && !res.viewer.some(c => c.sig)) return;   // nothing useful on this screen
-      addRead(res, 'Added automatically');
+      addRead(res, rescanId ? 'Rescanned automatically' : 'Added automatically', cv);
     }, 700);
   }
   function stopCapture() {
@@ -4698,7 +5042,7 @@ async function createSoulsApp(root) {
   function allItems() {
     const out = [];
     for (const it of S.equipped) out.push({ it, where: 'Equipped', page: null });
-    for (const p of [...S.pages].sort((a, b) => a.n - b.n)) for (const it of p.items) out.push({ it, where: `Page ${p.n}`, page: p });
+    for (const p of [...S.pages].sort((a, b) => a.n - b.n)) for (const it of p.items) out.push({ it, where: `Page ${p.n}` + (it.slot ? ` · row ${it.slot.row}, slot ${it.slot.col}` : ''), page: p });
     return out;
   }
   function soulVals(it) { return S.soulValues[it.sig] || null; }
@@ -4733,7 +5077,13 @@ async function createSoulsApp(root) {
     const r = rangeOf(col), bad = r && val !== '' && (val < r[0] || val > r[1]);
     return `<input class="ss-num${bad ? ' is-bad' : ''}" type="number" min="0" max="10" inputmode="numeric" data-sv="${it.id}" data-k="${k}" value="${val}" placeholder="${r ? (r[0] === r[1] ? r[0] : r[0] + '–' + r[1]) : ''}" title="${r ? `This colour means ${r[0]}–${r[1]} points` : ''}" style="--c:${SS_HEX[col] || '#777'}" aria-label="${esc(label)}">`;
   }
-  let editing = null, glyphOpen = false;
+  let editing = null, glyphOpen = false, openPreview = null;
+  function renderRescan() {
+    const p = rescanId && S.pages.find(q => q.id === rescanId), n = $('ssRescanNote');
+    if (!n) return;
+    n.hidden = !p;
+    if (p) n.innerHTML = `<strong>Rescanning Page ${p.n}.</strong> Show that page again, then ${stream ? 'press <strong>Add This Screen</strong> (or wait, if adding automatically)' : 'add its screenshot'}. Its items will be replaced with the new read.`;
+  }
   function renderItems() {
     const items = allItems();
     const g = items.filter(x => x.it.kind === 'glyph').length, s = items.filter(x => x.it.kind === 'soulstone').length;
@@ -4745,9 +5095,13 @@ async function createSoulsApp(root) {
         <button class="btn btn-ghost ss-sm" data-unk="${u.id}" data-as="Soulstone">Soulstone</button>
         <button class="btn btn-ghost ss-sm" data-unk="${u.id}" data-as="ignore">Something else</button></div></div>`).join('')}</div>` : '';
     // pages
-    $('ssPages').innerHTML = S.pages.length ? `<div class="ss-pages">${[...S.pages].sort((a, b) => a.n - b.n).map(p => `<span class="ss-page">
-      <label>Page <select data-pn="${p.id}">${Array.from({ length: 12 }, (_, i) => `<option${i + 1 === p.n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>
-      <span>${countKinds(p.items)}</span><button class="ss-x" data-pdel="${p.id}" type="button" aria-label="Remove page ${p.n}">×</button></span>`).join('')}</div>` : '';
+    $('ssPages').innerHTML = S.pages.length ? `<div class="ss-pages">${[...S.pages].sort((a, b) => a.n - b.n).map(p => `<span class="ss-page${rescanId === p.id ? ' is-rescan' : ''}">
+      <label>Page <select data-pn="${p.id}">${Array.from({ length: 30 }, (_, i) => `<option${i + 1 === p.n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>
+      <span>${countKinds(p.items)}</span>
+      ${pagePreview.has(p.id) ? `<button class="btn btn-ghost ss-xs" type="button" data-pview="${p.id}">${openPreview === p.id ? 'Hide' : 'Preview'}</button>` : ''}
+      <button class="btn btn-ghost ss-xs" type="button" data-prescan="${p.id}">${rescanId === p.id ? 'Cancel' : 'Rescan'}</button>
+      <button class="ss-x" data-pdel="${p.id}" type="button" aria-label="Remove page ${p.n}">×</button></span>`).join('')}</div>
+      ${openPreview && pagePreview.has(openPreview) ? `<div class="ss-pprev"><img src="${pagePreview.get(openPreview)}" alt="Last read of this page"><div class="hint">Green = read, yellow = check, red = has an item but could not be read, dashed = empty. Press Rescan to read this page again.</div></div>` : ''}` : '';
     // soulstones first (they need points), then glyphs
     const stones = items.filter(x => x.it.kind === 'soulstone'), glyphs = items.filter(x => x.it.kind === 'glyph');
     $('ssItems').innerHTML = items.length ? `
@@ -4845,7 +5199,7 @@ async function createSoulsApp(root) {
   }
 
   // ---------- builds ----------
-  let buildTimer = 0;
+  let buildTimer = 0, keyT = 0;
   function scheduleBuilds() { clearTimeout(buildTimer); buildTimer = setTimeout(runBuilds, 60); }
   const rng = (col) => SS_SOUL_RANGE[col] || [0, 10];
   function estimate(it, base, best) {   // best: highest affixes + lowest curse; otherwise the cautious opposite
@@ -4928,7 +5282,7 @@ async function createSoulsApp(root) {
   // ---------- events ----------
   on($('ssCapture'), 'click', startCapture);
   on($('ssStop'), 'click', () => { stopCapture(); $('ssSrc').textContent = shown ? 'Last frame' : 'No screen yet'; });
-  on($('ssAddScreen'), 'click', () => { const g = grabFrame(); if (!g) return; showCanvas(g.cv, g.res.tiles); addRead(g.res, 'Added this screen'); });
+  on($('ssAddScreen'), 'click', () => { const g = grabFrame(); if (!g) return; showCanvas(g.cv, g.res.tiles); addRead(g.res, rescanId ? 'Rescanned this screen' : 'Added this screen', g.cv); });
   on($('ssOpen'), 'click', () => $('ssFile').click());
   on($('ssFile'), 'change', async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; for (const f of fs) await addImageBlob(f, `Read ${f.name}`); });
   on(window, 'paste', (e) => {
@@ -4943,6 +5297,50 @@ async function createSoulsApp(root) {
     for (const f of [...(e.dataTransfer?.files || [])]) if (f.type.startsWith('image/')) await addImageBlob(f, `Read ${f.name}`);
   });
   on(window, 'resize', drawPreview);
+  on($('ssSetInv'), 'click', () => startDraw('inv'));
+  on($('ssSetEq'), 'click', () => startDraw('eq'));
+  on($('ssClearAreas'), 'click', () => { S.areas = {}; drawMode = null; afterAreaChange(); });
+  on($('ssZoom'), 'change', () => { try { localStorage.setItem(SS_KEY + '-zoom', $('ssZoom').checked ? '1' : ''); } catch {} drawPreview(); });
+  on(view, 'pointerdown', (e) => {
+    if (!shown || !V) return;
+    const p = toSrc(e);
+    if (drawMode) drag = { which: drawMode, mode: 'draw', start: p, box: null };
+    else { const h = hitArea(p); if (!h) return; drag = { which: h.which, mode: h.mode, start: p, b0: h.b, box: null }; }
+    e.preventDefault(); try { view.setPointerCapture(e.pointerId); } catch {}
+  });
+  on(view, 'pointermove', (e) => {
+    if (!shown || !V) return;
+    const p = toSrc(e);
+    if (!drag) { const h = hitArea(p); view.style.cursor = drawMode ? 'crosshair' : h ? (h.mode === 'move' ? 'move' : (h.mode === 'nw' || h.mode === 'se' ? 'nwse-resize' : 'nesw-resize')) : ''; return; }
+    const W = shown.width, H = shown.height, cl = (v, m) => Math.max(0, Math.min(m, v));
+    let b;
+    if (drag.mode === 'draw') { const x0 = cl(drag.start.x, W), y0 = cl(drag.start.y, H), x1 = cl(p.x, W), y1 = cl(p.y, H); b = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }; }
+    else {
+      const dx = p.x - drag.start.x, dy = p.y - drag.start.y, o = drag.b0;
+      if (drag.mode === 'move') b = { x: cl(o.x + dx, W - o.w), y: cl(o.y + dy, H - o.h), w: o.w, h: o.h };
+      else {
+        let L = o.x, T = o.y, R = o.x + o.w, B = o.y + o.h;
+        if (drag.mode.includes('w')) L = Math.min(R - 10, L + dx); if (drag.mode.includes('e')) R = Math.max(L + 10, R + dx);
+        if (drag.mode.includes('n')) T = Math.min(B - 10, T + dy); if (drag.mode.includes('s')) B = Math.max(T + 10, B + dy);
+        b = { x: L, y: T, w: R - L, h: B - T };
+      }
+    }
+    drag.box = frac(b); drawPreview();
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.box && d.box.w * shown.width > 20 && d.box.h * shown.height > 12) { S.areas[d.which] = d.box; drawMode = null; }
+    afterAreaChange();
+  };
+  on(view, 'pointerup', endDrag); on(view, 'pointercancel', endDrag);
+  on(view, 'keydown', (e) => {
+    if (e.key === 'Escape' && drawMode) { drawMode = null; renderAreas(); drawPreview(); return; }
+    const a = S.areas.inv; if (!a || !shown) return;
+    const st = (e.shiftKey ? 10 : 1) / shown.width, sv = (e.shiftKey ? 10 : 1) / shown.height;
+    const k = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -sv], ArrowDown: [0, sv] }[e.key];
+    if (!k) return; e.preventDefault(); a.x += k[0]; a.y += k[1]; clearTimeout(keyT); drawPreview(); keyT = setTimeout(afterAreaChange, 200);
+  });
   on(root, 'toggle', (e) => { if (e.target.id === 'ssGlyphFold') glyphOpen = e.target.open; }, true);
   on($('ssClear'), 'click', () => {
     const c = $('ssConfirm');
@@ -4960,6 +5358,8 @@ async function createSoulsApp(root) {
     if (b && b.dataset.unk) return labelUnknown(b.dataset.unk, b.dataset.as);
     if (b && b.dataset.typefor) { const el = root.querySelector(`input.ss-num[data-sv="${b.dataset.typefor}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true }); } return; }
     if (b && b.dataset.viewerfor) { $('ssFile').click(); return; }
+    if (b && b.dataset.prescan) { rescanId = rescanId === b.dataset.prescan ? null : b.dataset.prescan; renderRescan(); renderItems(); if (rescanId) $('ssStage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (b && b.dataset.pview) { openPreview = openPreview === b.dataset.pview ? null : b.dataset.pview; renderItems(); return; }
     if (b && b.dataset.pdel) { S.pages = S.pages.filter(p => p.id !== b.dataset.pdel); save(); renderItems(); scheduleBuilds(); return; }
     const st = S.settings;
     if (b && b.dataset.up !== undefined) { const i = +b.dataset.up; [st.priority[i - 1], st.priority[i]] = [st.priority[i], st.priority[i - 1]]; }
@@ -5002,7 +5402,8 @@ async function createSoulsApp(root) {
     save(); renderSettings(); scheduleBuilds();
   });
 
-  renderSettings(); renderItems(); scheduleBuilds();
+  try { $('ssZoom').checked = !!localStorage.getItem(SS_KEY + '-zoom'); } catch {}
+  renderSettings(); renderItems(); renderAreas(); scheduleBuilds();
 
   return {
     destroy() {
@@ -5011,7 +5412,7 @@ async function createSoulsApp(root) {
       clearTimeout(buildTimer);
       cleanups.forEach(fn => { try { fn(); } catch {} });
     },
-    test: { addImageBlob, state: () => S, unknown: () => unknown, run: runBuilds },
+    test: { addImageBlob, state: () => S, unknown: () => unknown, run: runBuilds, setAreas(a) { S.areas = a; save(); renderAreas(); }, readCanvas: (cv) => readScreen(cv), addCanvas(cv, how) { const res = readScreen(cv); showCanvas(cv, res.tiles); addRead(res, how, cv); } },
   };
 }
 
