@@ -4527,7 +4527,8 @@ async function soulsInit(root) {
       <div id="ssResults"></div>
     </section>
   `;
-  soulsApp = await createSoulsApp(root);
+  const created = await createSoulsApp(root);
+  if (created) soulsApp = created;
 }
 
 function soulsDestroy() {
@@ -4536,6 +4537,7 @@ function soulsDestroy() {
 }
 
 async function createSoulsApp(root) {
+  const page = root.firstElementChild;
   const $ = (id) => document.getElementById(id);
   const cleanups = [];
   const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); cleanups.push(() => t.removeEventListener(ev, fn, o)); };
@@ -4582,6 +4584,7 @@ async function createSoulsApp(root) {
       T.backup.push({ name, w, h, px, pen: 3 });
     }
   }
+  if (!page.isConnected) return null;   // the tab was left while the icons were loading
   const DIG = Object.fromEntries(Object.entries(SS_DIGITS).map(([k, s]) => { const [hex, a] = s.split('|'); return [k, { v: Float32Array.from(hex, c => parseInt(c, 16) / 15), a: +a }]; }));
   // '0' and '/' never appear in the samples: draw simple stand-ins (a ring and a slash) on the same 12x18 grid
   (() => {
@@ -5536,9 +5539,16 @@ async function mount(mod, name) {
   if (current?.destroy) {
     try { current.destroy(); } catch (e) { console.warn('Destroy error:', e); }
   }
-  current = { name, destroy: api.destroy || null };
+  const view = current = { name, destroy: api.destroy || null };
   app.innerHTML = '';
-  await api.init(app);
+  try {
+    await api.init(app);
+  } catch (err) {
+    if (current === view) throw err;
+    console.warn('View "' + name + '" failed after it was left:', err);
+  }
+  // another tab was opened while this one was loading
+  if (current !== view) return;
   setActiveView(name);
   [...toggle.querySelectorAll('.seg-btn')].forEach(b => {
     const active = b.dataset.view === name;
