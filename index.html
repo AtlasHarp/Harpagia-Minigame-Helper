@@ -184,29 +184,28 @@ body::after{
   color:var(--text);
   text-shadow:0 2px rgba(0,0,0,.3);
 }
-.instructions{
-  margin-top:10px;
-  background:var(--panel-2);
-  border-radius:14px;
-  padding:14px 16px;
-  box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.04),
-    inset 0 -8px 16px rgba(0,0,0,.45);
-}
-.instructions h3{
-  margin:0 0 8px 0;
-  font-size:15px;
-  letter-spacing:.35px;
-  color:#cfe0ee;
-}
-.instructions ul{
+.how-to .sub-title{ margin-top:14px; }
+.how-to li + li{ margin-top:4px; }
+.how-to a{ color:#8ed8e8; }
+.how-to .how-note{ margin:14px 0 0; font-size:13px; color:#9eb6c8; }
+.how-to ul, .how-to ol{
   margin:0;
   padding-left:18px;
   color:#b9c9d8;
   line-height:1.55;
   font-size:14px;
 }
-.panel-title{ font-weight:800; letter-spacing:.4px; color:#cfe0ee; }
+.tab-title{ margin:20px 0 16px; font-size:28px; line-height:1.2; }
+.panel-title{ font-weight:800; font-size:20px; line-height:1.25; letter-spacing:.3px; color:#EAF2F8; }
+.sub-title, .group h3{ margin:0 0 6px; font-weight:800; font-size:15px; letter-spacing:.3px; color:#cfe0ee; }
+.sec-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+.sec-fold > summary{ cursor:pointer; list-style:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.sec-fold > summary::-webkit-details-marker{ display:none; }
+.sec-fold > summary::before{ content:'▸'; color:#9eb6c8; font-size:18px; width:14px; }
+.sec-fold[open] > summary::before{ content:'▾'; }
+.sec-fold[open] > summary{ margin-bottom:12px; }
+.sec-fold > summary .badge{ margin-left:auto; }
+.sec-fold > summary:focus-visible{ outline:2px solid var(--blue); outline-offset:4px; border-radius:6px; }
 
 /* Buttons */
 .btn{
@@ -446,14 +445,6 @@ body::after{
 }
 .input.small{ min-width:80px; width:120px; }
 /* assets/css/zen.css */
-.layout-zen{
-  display:grid;
-  grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr);
-  gap:16px;
-  align-items:start;
-}
-@media (max-width: 860px){ .layout-zen{ grid-template-columns:1fr; } }
-
 .layout-grid{
   display:grid;
   grid-template-columns: minmax(360px,1fr) minmax(360px,1fr);
@@ -470,18 +461,6 @@ body::after{
   .layout-grid > div:first-child{ position:static; }
 }
 
-.layout-zen > .card:first-child{
-  position: sticky;
-  top: 16px;
-  align-self: start;
-  z-index: 50;
-}
-
-.controls-zen{ display:grid; gap:12px; }
-/* School screen record: stacked on narrow screens, the sticky controls card would sit on top of the preview */
-@media (max-width: 860px){ .layout-srec > .card:first-child{ position:static; } }
-.row-zen{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-
 .select-zen{
   appearance:none;
   background:var(--panel-2);
@@ -491,37 +470,6 @@ body::after{
   padding:10px 12px;
   min-width: 180px;
   box-shadow: inset 0 2px 0 rgba(255,255,255,.05);
-}
-
-/* Status grid — small labels, larger values */
-.status-zen{
-  display:grid; grid-template-columns:repeat(3, 1fr);
-  gap:8px; margin-top:8px;
-  font-family:"Courier New", ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  line-height:1.2;
-}
-.status-zen .cell{
-  font-size:10px;
-  padding:5px 6px;
-  background:var(--panel-2);
-  border:1px solid rgba(255,255,255,.08);
-  border-radius:8px;
-  color:#9eb6c8;
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
-}
-.status-zen .cell strong{
-  font-size:16px;
-  font-weight:900;
-  color:var(--text);
-  margin-left:4px;
-  vertical-align:baseline;
-}
-@media (max-width:520px){
-  .status-zen{ grid-template-columns:repeat(2,1fr); }
-  .status-zen .cell strong{ font-size:14px; }
 }
 
 /* Preview */
@@ -569,15 +517,6 @@ body::after{
 }
 .details-zen[open]{ border-color: rgba(255,255,255,.18); }
 
-.step-num{
-  display:inline-flex; align-items:center; justify-content:center;
-  width:18px; height:18px; border-radius:50%;
-  background:rgba(255,255,255,0.20);
-  font-size:10px; font-weight:900; line-height:1;
-  margin-right:6px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.30), 0 2px 4px rgba(0,0,0,0.35);
-  flex-shrink:0; vertical-align:middle;
-}
 
 @media (max-width: 520px) {
   /* Diamond EV: prevent grid children from expanding past track width */
@@ -589,9 +528,27 @@ body::after{
   .table th, .table td { padding: 6px 4px; }
 }
 
+/* Advanced Settings box */
+.zen-adv > summary::-webkit-details-marker{ display:none; }
+.zen-adv > summary::before{ content:'▸'; display:inline-block; width:18px; color:#9eb6c8; }
+.zen-adv[open] > summary::before{ content:'▾'; }
+.zen-adv > summary:focus-visible{ outline:2px solid var(--blue); outline-offset:4px; border-radius:6px; }
+
+/* Capture panels (Zen, School Screen Record), laid out like Soulstone Builds */
+.scan-panel .btn:disabled{ opacity:.4; cursor:not-allowed; }
+.scan-panel .scan-swap:disabled, .scan-panel .scan-start:has(+ .scan-swap:enabled){ display:none; }
+.scan-panel:has(.scan-capture:enabled) .scan-live, .scan-panel:has(.scan-capture:disabled) .scan-idle{ display:none; }
+.scan-panel:has(.scan-capture:enabled) .preview-zen, .scan-panel:has(.scan-capture:enabled) + .zen-preview-card .preview-zen{ display:none; }
+.scan-panel:has(.scan-capture:disabled) .ss-empty, .scan-panel:has(.scan-capture:disabled) + .zen-preview-card .ss-empty{ display:none; }
+.ss-stage .preview-zen video{ position:static; width:auto; height:auto; max-height:70vh; opacity:1; }
+.scan-badges{ margin-left:auto; }
+.sec-fold > summary .scan-badges .badge{ margin-left:0; }
+.scan-adv{ margin-top:12px; }
+.scan-adv[open] > summary{ margin-bottom:12px; }
+.scan-resize{ align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+
 /* Soulstone Builds */
 #app [hidden]{ display:none !important; }
-.ss-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
 .ss-row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .ss-tight{ gap:6px; }
 .ss-sm{ padding:6px 10px !important; font-size:13px; }
@@ -696,9 +653,9 @@ body::after{
       <div class="topbar-box">
         <nav class="segmented" id="segmentedToggle">
           <button class="seg-btn active" data-view="grid" aria-pressed="true">School</button>
-          <button class="seg-btn" data-view="sanctum" aria-pressed="false">Sanctum Solver</button>
-          <button class="seg-btn" data-view="diamond" aria-pressed="false">Diamond EV</button>
           <button class="seg-btn" data-view="zen" aria-pressed="false">Zen</button>
+          <button class="seg-btn" data-view="sanctum" aria-pressed="false">Sanctum</button>
+          <button class="seg-btn" data-view="diamond" aria-pressed="false">Diamond EV</button>
           <button class="seg-btn" data-view="souls" aria-pressed="false">Soulstone Builds</button>
         </nav>
       </div>
@@ -709,12 +666,12 @@ body::after{
     <footer class="footer">
       <div class="links">
         <a href="#" data-jump="grid">School</a>
-        <a href="#" data-jump="sanctum">Sanctum Solver</a>
-        <a href="#" data-jump="diamond">Diamond EV</a>
         <a href="#" data-jump="zen">Zen</a>
+        <a href="#" data-jump="sanctum">Sanctum</a>
+        <a href="#" data-jump="diamond">Diamond EV</a>
         <a href="#" data-jump="souls">Soulstone Builds</a>
       </div>
-      <div>© 2025 Harpagia Helper — fan-made utility</div>
+      <div>© 2026 Harpagia Helper — fan-made utility</div>
     </footer>
   </div>
 
@@ -725,6 +682,14 @@ body::after{
 const KEY = 'harpagia-active-view';
 function getActiveView(){ try { return localStorage.getItem(KEY); } catch{ return null; } }
 function setActiveView(v){ try { localStorage.setItem(KEY, v); } catch{} }
+
+const HOW_KEY = 'harpagia-how-';
+function howOpen(id){ try { return localStorage.getItem(HOW_KEY + id) === 'closed' ? '' : ' open'; } catch { return ' open'; } }
+// 'toggle' doesn't bubble, so listen in the capture phase
+document.addEventListener('toggle', (e) => {
+  const id = e.target.dataset && e.target.dataset.how;
+  if (id) try { localStorage.setItem(HOW_KEY + id, e.target.open ? 'open' : 'closed'); } catch {}
+}, true);
 
 // === shared/format ===
 
@@ -1039,7 +1004,7 @@ function onCellClick(i,j,cell){
   grid[i][j] = nextValue(grid[i][j]);
   cell.className = 'cell ' + classFor(grid[i][j]);
   cell.textContent = grid[i][j]===1?'+1':String(grid[i][j]);
-  showGridPlaceholder();
+  setGridStep(gridStep==='solved' || gridStep==='changed' ? 'changed' : 'ready');
   lastRowTaps=[0,0,0,0]; lastColTaps=[0,0,0,0];
   requestAnimationFrame(()=> updateIndicators(lastRowTaps,lastColTaps));
 }
@@ -1075,9 +1040,19 @@ function updateIndicators(rowTaps, colTaps){
   }
 }
 
-function showGridPlaceholder(){
-  const shell = document.getElementById('gridResultsShell');
-  shell.innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-grid) - 10px);">Solution cleared — press Solve</div>`;
+const GRID_STEPS = {
+  unset:   ['No board set yet', 'Set your board first',  'Tap the tiles to match your board, then press Solve.'],
+  ready:   ['Ready to solve',   'Not solved yet',        'Press Solve to see the best taps.'],
+  changed: ['Ready to solve',   'Board changed',         'Board changed. Press Solve again.'],
+  solved:  ['Solved',           'Solved'],
+};
+let gridStep = 'unset';
+function setGridStep(step){
+  gridStep = step;
+  const [board, solution, text] = GRID_STEPS[step];
+  document.getElementById('gridBoardState').textContent = board;
+  document.getElementById('gridSolutionState').textContent = solution;
+  if (text) document.getElementById('gridResultsShell').innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-grid) - 10px);">${text}</div>`;
 }
 
 function rowLine(label,count){
@@ -1149,26 +1124,28 @@ async function gridInit(root){
   ];
 
   root.innerHTML = `
-    <section class="card">
-      <div class="title">School</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li>Click tiles to cycle values: -1 → +1 → 0 → -1.</li>
-          <li>Press Solve to find row and column taps that maximize the total score.</li>
-          <li>When several plans reach the top score, the one with the fewest taps is shown.</li>
-          <li>Indicators show how many times to tap each row or column.</li>
-          <li>Editing the board clears the solution until you Solve again.</li>
-          <li>Not every board has a 14+ solution. This tool only provides the perfect solution (highest score) for your board.</li>
-          <li>Use this on a different device than the game. The board changes when minimizing the game.</li>
-          <li>This is fan made. Don't bug souptheduck about this helper lol.</li>
-        </ul>
-      </div>
-    </section>
+    <h2 class="title tab-title">School</h2>
+
+    <details class="card sec-fold how-to" data-how="school"${howOpen('school')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Tap each tile until it matches your board. Tiles cycle through -1, +1 and 0.</li>
+        <li>Press <strong>Solve</strong>.</li>
+        <li>Tap the rows and columns in the game as many times as the numbers beside the board show.</li>
+      </ol>
+      <div class="sub-title">Tips</div>
+      <ul>
+        <li>Use a different device than the game. The game's board changes if you minimize it.</li>
+        <li>You always get the highest score your board allows, in the fewest taps. Not every board can reach 14 or more.</li>
+        <li>Changing a tile clears the solution, so press <strong>Solve</strong> again.</li>
+      </ul>
+      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
+    </details>
 
     <div class="layout-grid">
       <div>
         <section class="card board-wrap" id="gridBoardCard">
+          <div class="sec-head"><div class="panel-title">Board</div><span class="badge" id="gridBoardState"></span></div>
           <div class="board-clip">
             <div class="board" id="gridBoard"></div>
           </div>
@@ -1185,8 +1162,9 @@ async function gridInit(root){
       </div>
 
       <section class="card results-grid">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+        <div class="sec-head">
           <div class="panel-title">Optimal Solution</div>
+          <span class="badge" id="gridSolutionState"></span>
         </div>
         <div id="gridResultsShell"></div>
       </section>
@@ -1200,7 +1178,7 @@ async function gridInit(root){
 
   updateTileSize();
   renderBoard(boardEl);
-  showGridPlaceholder();
+  setGridStep('unset');
 
   document.getElementById('gridSolveBtn').addEventListener('click', ()=>{
     const { bestSum, bestRowTaps, bestColTaps } = optimizeTaps(grid);
@@ -1208,12 +1186,13 @@ async function gridInit(root){
     bestRowTaps.forEach((t,i)=>{ for(let k=0;k<t;k++) sequence.push(`row ${i+1}`); });
     bestColTaps.forEach((t,j)=>{ for(let k=0;k<t;k++) sequence.push(`column ${j+1}`); });
     renderGridResults(bestSum, bestRowTaps, bestColTaps, sequence);
+    setGridStep('solved');
   });
 
   document.getElementById('gridResetBtn').addEventListener('click', ()=>{
     grid = Array.from({length:4}, ()=> Array(4).fill(0));
     renderBoard(boardEl);
-    showGridPlaceholder();
+    setGridStep('unset');
     lastRowTaps=[0,0,0,0]; lastColTaps=[0,0,0,0];
     requestAnimationFrame(()=> updateIndicators(lastRowTaps,lastColTaps));
   });
@@ -1285,24 +1264,26 @@ let keydownHandler = null;
 
 async function sanctumInit(root) {
   root.innerHTML = `
-    <section class="card">
-      <div class="title">Sanctum Solver</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li>Select a difficulty. Digits are 0 up to the level’s max, no repeats. Code length equals the count of digits.</li>
-          <li>Tap digits to fill the guess slots. Use Delete to remove the last digit, or Clear to reset the current guess.</li>
-          <li>Input only the Right count (correct digit in the correct position). Wrong is derived as Length − Right.</li>
-          <li>Press Confirm to filter possibilities. The solver shows remaining candidates and a recommended next guess.</li>
-          <li>Use this on a different device than the game. The board changes when minimizing the game.</li>
-          <li>This is fan made. Don't bug souptheduck about this helper lol.</li>
-        </ul>
-      </div>
-    </section>
+    <h2 class="title tab-title">Sanctum</h2>
+
+    <details class="card sec-fold how-to" data-how="sanctum"${howOpen('sanctum')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Choose your <strong>Difficulty</strong>. It sets the code length and which digits are used. Digits never repeat.</li>
+        <li>Enter your guess with the keypad, or press <strong>Use this guess</strong> to take the suggested one.</li>
+        <li>Make the same guess in the game, then set <strong>Right</strong> to the number of digits in the correct position. Wrong is worked out for you.</li>
+        <li>Press <strong>Confirm</strong> to narrow down the codes and get the next guess. Repeat until it's solved.</li>
+      </ol>
+      <div class="sub-title">Tips</div>
+      <ul>
+        <li>Use a different device than the game. The game's board changes if you minimize it.</li>
+      </ul>
+      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
+    </details>
 
     <section class="layout-sanctum">
       <section class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div class="sec-head">
           <div class="panel-title">Guess Entry</div>
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <strong>Difficulty:</strong>
@@ -1342,11 +1323,12 @@ async function sanctumInit(root) {
 
       <div>
         <section class="card results-s">
+          <div class="sec-head"><div class="panel-title">Results</div></div>
           <div id="sResultsShell"></div>
         </section>
 
         <section class="card history-s" style="margin-top:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div class="sec-head">
             <div class="panel-title">History</div>
             <button id="sResetAll" class="btn btn-ghost">Reset Session</button>
           </div>
@@ -1492,19 +1474,19 @@ function renderResults(){
   const wrap = document.createElement('div');
   wrap.innerHTML = `
     <div class="summary-s">
-      <div class="panel-title">Remaining Possibilities</div>
+      <div class="sub-title" style="margin:0">Remaining Possibilities</div>
       <div class="count" id="sRemain">${count}</div>
     </div>
     <div class="recommend">
       <div>
-        <div class="panel-title">Recommended Next Guess</div>
+        <div class="sub-title">Recommended Next Guess</div>
         <div class="mono" id="sRec">${recommended ? recommended.join('') : '-'}</div>
       </div>
       <div><button id="sUseRec" class="btn btn-primary" ${recommended ? '' : 'disabled'}>Use this guess</button></div>
     </div>
     <div class="collapse" id="sCollapse">
       <div class="collapse-header">
-        <div class="panel-title">View All Remaining</div>
+        <div class="sub-title">View All Remaining</div>
         <button id="sToggle" class="btn btn-ghost" aria-expanded="false">Expand</button>
       </div>
       <div class="collapse-body"><div class="list" id="sList"></div></div>
@@ -1623,33 +1605,26 @@ function setupCommaField(el){
 /* ========== Core UI ========== */
 async function diamondInit(root) {
   root.innerHTML = `
-    <!-- EV 101 at the top -->
-    <section class="card">
-      <div class="title">EV 101 — Why this helps</div>
-      <div>
-        <p><strong>Expected Value (EV)</strong> is the average outcome if you repeated the same choice many times. This tool shows when continuing has higher EV than cashing out, based on your Diamonds and payouts.</p>
-        <p><strong>Simple:</strong> Compare “cash out now” vs “try one more” using the next success probability.
-           <strong>Detailed:</strong> We compute <code>V[k] = max(P[k], p(k) × V[k+1])</code> backward with
-           <code>p(k) = (D−k)/(25−k)</code> and payout ladder <code>P[k]</code>.</p>
-      </div>
-    </section>
+    <h2 class="title tab-title">Diamond EV</h2>
 
-    <section class="card">
-      <div class="title">Diamond EV</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li><strong>Custom:</strong> Enter a <strong>Wager</strong> and choose <strong>Diamonds (D)</strong> to see payouts and the optimal continue/cash-out strategy.</li>
-          <li><strong>Bankroll:</strong> Enter your <strong>Bankroll</strong> to see the best EV Diamonds for you and suggested bet sizes. Click “Apply” to preview the detailed table.</li>
-          <li>Payouts scale linearly from a preloaded 100M table:
-              <code>payout(D,k; w) = round(P100M[D][k] × w / 100,000,000)</code>.</li>
-        </ul>
-      </div>
-    </section>
+    <details class="card sec-fold how-to" data-how="diamond"${howOpen('diamond')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Enter your <strong>Wager</strong> and number of <strong>Diamonds</strong> to see the payouts and when to cash out.</li>
+        <li>To get a suggestion instead, enter your <strong>Bankroll</strong>, then press <strong>Apply best for your bankroll</strong>.</li>
+      </ol>
+      <div class="sub-title">Why This Helps</div>
+      <ul>
+        <li><strong>Expected Value (EV)</strong> is the average outcome if you made the same choice many times. This tool shows when continuing is worth more than cashing out.</li>
+        <li><strong>Simple:</strong> it compares “cash out now” with “try one more”, using the chance that the next pick succeeds.</li>
+        <li><strong>Detailed:</strong> it computes <code>V[k] = max(P[k], p(k) × V[k+1])</code> backward, with <code>p(k) = (D−k)/(25−k)</code> and payout ladder <code>P[k]</code>.</li>
+        <li><strong>Payouts</strong> scale from a 100M table: <code>payout(D,k; w) = round(P100M[D][k] × w / 100,000,000)</code>.</li>
+      </ul>
+    </details>
 
     <section class="layout-diamond">
       <section class="card">
-        <div class="panel-title" style="margin-bottom:8px;">Inputs</div>
+        <div class="sec-head"><div class="panel-title">Inputs</div></div>
         <div class="inline" style="margin-bottom:10px; gap:12px;">
           <div class="field">
             <label for="dWager">Wager (coins)</label>
@@ -1673,6 +1648,7 @@ async function diamondInit(root) {
 
       <div>
         <section class="card results-diamond">
+          <div class="sec-head"><div class="panel-title">Results</div></div>
           <div id="dResults"></div>
         </section>
       </div>
@@ -1841,12 +1817,12 @@ function renderResultsTable(container, res, D, wager){
   let html = `
     <div class="summary-s" style="margin-bottom:12px;">
       <div>
-        <div class="panel-title">EV at start</div>
+        <div class="sub-title">EV at start</div>
         <div class="num" style="font-size:24px; font-weight:900;">${evTickets.toLocaleString()}</div>
         <div style="font-size:12px; color:#b9c9d8;">${(tpc*100).toFixed(2)} tickets per 100 coins</div>
       </div>
       <div>
-        <div class="panel-title">Recommended Strategy</div>
+        <div class="sub-title">Recommended Strategy</div>
         <div style="max-width:520px;">${strategy}</div>
         <div style="margin-top:6px; font-size:12px; color:#b9c9d8;">
           Reach threshold: ${formatPercent(res.reachProb)} • Bust probability: ${formatPercent(res.bustProb)}
@@ -1896,7 +1872,7 @@ function renderBestForBankroll(container, bankroll){
     <div class="group">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <div>
-          <div class="panel-title">Best EV for your bankroll</div>
+          <div class="sub-title">Best EV for your bankroll</div>
           <div>Optimal Diamonds: <strong>D = ${Dstar}</strong> • Efficiency: <strong>${(tpc*100).toFixed(2)}</strong> tickets per 100 coins</div>
         </div>
         <div>
@@ -2233,6 +2209,11 @@ function initEngine(){
   }
 
   // Overlay sizing
+  // The board fills this width, so cap it to keep the whole board on screen.
+  function cropWidth(){
+    const cap = Math.max(420, Math.min(720, window.innerHeight - 230));
+    return Math.max(1, Math.min(previewWrap.getBoundingClientRect().width, cap));
+  }
   function updateOverlayBox(){
     const vW = video.videoWidth || 0;
 
@@ -2246,8 +2227,7 @@ function initEngine(){
       overlay.style.left = '';
       overlay.style.top = '';
 
-      const p = previewWrap.getBoundingClientRect();
-      const containerW = Math.max(1, p.width);
+      const containerW = cropWidth();
 
       // padding above board in video px, targeting ~100 screen px
       const padTopVid = Math.max(0, Math.round(100 * boardRect.w / containerW));
@@ -2439,8 +2419,7 @@ function initEngine(){
 
     // Crop mode: board is set and not being edited — render cropped board region
     if (hasBoard && boardRect && vW && editor.mode === 'idle') {
-      const p = previewWrap.getBoundingClientRect();
-      const containerW = Math.max(1, p.width);
+      const containerW = cropWidth();
       const padTopVid = Math.max(0, Math.round(100 * boardRect.w / containerW));
       const cropX = boardRect.x;
       const cropY = Math.max(0, boardRect.y - padTopVid);
@@ -2970,147 +2949,114 @@ function initEngine(){
 // js/zen/index.js
 async function zenInit(root) {
   root.innerHTML = `
-    <section class="card">
-      <div class="title">Zen</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li>Mirror or cast your device to your computer (native apps, Discord). Larger view and higher frame rate works best. If streaming, tap on your device instead of clicking. I have yet to have Google Meet work. Zoom is untested.</li>
-          <li>I recommend holding your phone next to the grid to follow along faster if you cant click.</li>
-          <li><strong>Flow:</strong> Start Capture → Set Board → Done → Start Detection → Train (on your device).</li>
-          <li><strong>To adjust board:</strong> Arrow keys to move, + / = to grow, - to shrink, Enter = Done.</li>
-          <li><strong>Click the green; magenta shows the next tile.</strong></li>
-          <li>If you are sharing your screen through discord or similar with lot's of compression, open Advance Settings and click Aggressive Preset.</li>
-          <li>If it is too sensitive (false positives), DECREASE the Teal/Green Tolerance.</li>
-          <li>If it is missing tiles, INCREASE the Teal/Green Tolerance.</li>
-          <li>I reccomend tuning the Teal/Green Tolerance one at a time.</li>
-          <li>If your stream is laggy, decrease Min Sample.</li>
-          <li>If you are having trouble, try a different browser (Chrome/Brave recommended).</li>
-          <li>Check the console for errors.</li>
-          <li>Report issues by messaging adude1537 on Discord. Please share a screenshot if possible, and be ready tell me your phone, pc, how you are sharing the screen.</li>
-          <li>This is fan made. Don't bug souptheduck about this helper lol. Huge thanks to <strong>phoenixillusion!</strong></li>
-          <li style="margin-top:12px; font-size:16px; font-weight:800; line-height:1.5; color:#EAF2F8;">If you're using this tool and its not working, specifically for IOS -&gt; Windows, please try this tool instead, <a href="https://harpagia-app.vercel.app/" target="_blank" rel="noopener noreferrer" style="color:#1585A8; text-decoration:underline;">https://harpagia-app.vercel.app/</a></li>
-        </ul>
+    <h2 class="title tab-title">Zen</h2>
+
+    <details class="card sec-fold how-to" data-how="zen"${howOpen('zen')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> and choose that window.</li>
+        <li>Choose your difficulty, press <strong>Set Board</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
+        <li>Press <strong>Start Detection</strong>, then press Train on your phone.</li>
+        <li>Follow the Preview: <strong>tap the green tile now. Magenta is the next one.</strong></li>
+      </ol>
+      <div class="sub-title">Tips</div>
+      <ul>
+        <li>A larger window and a higher frame rate work best.</li>
+        <li>If you're streaming your screen, tap on your phone instead of clicking. Holding it next to the preview makes it easier to follow.</li>
+      </ul>
+      <div class="sub-title">Troubleshooting</div>
+      <ul>
+        <li><strong>iPhone to Windows not working?</strong> Try <a href="https://harpagia-app.vercel.app/" target="_blank" rel="noopener noreferrer">harpagia-app.vercel.app</a> instead.</li>
+        <li><strong>Discord or another compressed stream:</strong> open <strong>Advanced Settings</strong> and press <strong>Aggressive Preset</strong>.</li>
+        <li><strong>Picks up tiles that didn't light up:</strong> lower the teal or green tolerance, one at a time.</li>
+        <li><strong>Misses tiles:</strong> raise the teal or green tolerance, one at a time.</li>
+        <li><strong>Laggy stream:</strong> lower the min samples fraction.</li>
+        <li><strong>Still stuck:</strong> try Chrome or Brave. Google Meet hasn't worked so far, and Zoom is untested.</li>
+        <li><strong>Report a problem:</strong> message adude1537 on Discord with your phone, your computer, how you're sharing the screen, any browser console errors and a screenshot if you can.</li>
+      </ul>
+      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it. Huge thanks to <strong>phoenixillusion</strong>!</p>
+    </details>
+
+    <details class="card sec-fold scan-panel" id="zenControls" open>
+      <summary>
+        <span class="panel-title">Screen Reading Controls</span>
+        <span class="ss-row ss-tight scan-badges" id="status">
+          <span class="badge scan-live">FPS: <span id="fps">0</span></span>
+          <span class="badge scan-live">Phase: <span id="phase">idle</span></span>
+          <span class="badge scan-live">Round: <span id="round">1</span></span>
+          <span class="badge scan-idle">No screen yet</span>
+        </span>
+      </summary>
+      <div class="ss-row">
+        <button class="btn btn-primary scan-swap scan-capture" id="btnCapture" type="button">Capture Window</button>
+        <button class="btn btn-ghost scan-swap" id="btnStopCapture" type="button" disabled>Stop Capture</button>
+        <button class="btn btn-primary scan-start" id="btnStart" type="button" disabled>Start Detection</button>
+        <button class="btn btn-ghost scan-swap" id="btnStop" type="button" disabled>Stop Detection</button>
+        <button class="btn btn-ghost scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
       </div>
-    </section>
-
-    <section class="layout-zen">
-      <section class="card">
-        <div class="panel-title" style="margin-bottom:8px;">Controls</div>
-        <div class="controls-zen">
-          <div class="row-zen">
-            <button id="btnCapture" class="btn btn-primary"><span class="step-num">1</span>Start Capture</button>
-            <button id="btnStopCapture" class="btn btn-ghost" disabled>Stop Capture</button>
+      <div class="ss-row ss-tight" style="margin-top:10px">
+        <select id="difficulty" class="select-zen ss-select" aria-label="Difficulty">
+          <option value="easy">Easy (4×4)</option>
+          <option value="medium">Medium (5×5)</option>
+          <option value="hard">Hard (6×6)</option>
+          <option value="expert" selected>Expert (6×6)</option>
+        </select>
+        <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board</button>
+        <button class="btn btn-primary ss-sm scan-swap" id="btnDoneEdit" type="button" disabled>Done</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board</button>
+      </div>
+      <div class="ss-note scan-resize" id="quickResizeGroup" style="display:none">
+        <span>Drag the box around the tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
+        <span class="ss-row ss-tight">Resize by 10px:
+          <button class="btn btn-ghost ss-sm" id="btnShrinkBoard" type="button" aria-label="Shrink board by 10 pixels">−</button>
+          <button class="btn btn-ghost ss-sm" id="btnGrowBoard" type="button" aria-label="Grow board by 10 pixels">+</button>
+        </span>
+      </div>
+      <details id="advDetails" class="details-zen zen-adv scan-adv">
+        <summary>Advanced Settings</summary>
+        <div class="ss-settings">
+          <div class="ss-grid2">
+            <label><span class="ss-label">Match mode</span>
+              <select id="selMatchMode" class="select-zen ss-select">
+                <option value="rgb" selected>RGB distance (default)</option>
+                <option value="hue">Hue distance (HDR/Meet/Discord)</option>
+              </select></label>
+            <label><span class="ss-label">Teal tolerance</span>
+              <input id="inpTealTol" class="input" type="number" min="0" max="180" step="1" /></label>
+            <label><span class="ss-label">Green tolerance</span>
+              <input id="inpGreenTol" class="input" type="number" min="0" max="180" step="1" /></label>
+            <label><span class="ss-label">Min samples fraction (0..1)</span>
+              <input id="inpMinSamplesFrac" class="input" type="number" min="0" max="1" step="0.05" /></label>
           </div>
-
-          <div class="row-zen">
-            <button id="btnSetBoard" class="btn btn-primary"><span class="step-num">2</span>Set Board</button>
-            <button id="btnDoneEdit" class="btn btn-primary" disabled><span class="step-num">3</span>Done</button>
-            <button id="btnClearBoard" class="btn btn-ghost" disabled>Clear</button>
-            <div id="quickResizeGroup" style="display:none; flex-direction:column; gap:8px; width:100%;">
-              <ul style="margin:0; padding-left:18px; color:#9eb6c8; font-size:12px; line-height:1.7;">
-                <li>Use arrow keys to move board</li>
-                <li>Use +/= to increase board size by 1px</li>
-                <li>Use - to decrease board size by 1px</li>
-                <li>Use the buttons below to alter size by 10px</li>
-              </ul>
-              <div style="display:flex; align-items:center; gap:10px;">
-                <span style="color:#9eb6c8; font-size:12px; font-weight:600;">Quick resize:</span>
-                <button id="btnShrinkBoard" class="btn btn-ghost">−</button>
-                <button id="btnGrowBoard" class="btn btn-ghost">+</button>
-              </div>
-            </div>
+          <div class="ss-grid2">
+            <label><span class="ss-label">Reveal end silence (ms)</span>
+              <input id="inpRevealEndSilence" class="input" type="number" min="300" max="2000" step="25" /></label>
+            <label><span class="ss-label">Input timeout (ms)</span>
+              <input id="inpInputTimeout" class="input" type="number" min="0" max="3600000" step="250" /></label>
           </div>
-
-          <div class="row-zen">
-            <button id="btnStart" class="btn btn-primary" disabled><span class="step-num">4</span>Start Detection</button>
-            <button id="btnStop" class="btn btn-ghost" disabled>Stop Detection</button>
-            <button id="btnResetRounds" class="btn btn-ghost" disabled>Reset Rounds</button>
-          </div>
-
-          <div class="row-zen" style="align-items:center;">
-            <label for="difficulty">Difficulty</label>
-            <select id="difficulty" class="select-zen">
-              <option value="easy">Easy (4×4)</option>
-              <option value="medium">Medium (5×5)</option>
-              <option value="hard">Hard (6×6)</option>
-              <option value="expert" selected>Expert (6×6)</option>
-            </select>
-          </div>
-
-          <details id="advDetails" class="details-zen">
-            <summary>Advanced</summary>
-
-            <div class="row-zen" style="margin-top:8px; width:100%">
-              <div style="flex:1; min-width:220px">
-                <label>Match Mode</label>
-                <select id="selMatchMode" class="select-zen">
-                  <option value="rgb" selected>RGB distance (default)</option>
-                  <option value="hue">Hue distance (HDR/Meet/Discord)</option>
-                </select>
-              </div>
-              <div style="flex:1; min-width:220px; display:flex; align-items:flex-end;">
-                <button id="btnAggressive" class="btn btn-ghost" style="width:100%;">Aggressive preset</button>
-              </div>
+          <div>
+            <label class="ss-check" style="margin:0 0 12px"><input id="chkDiagnostics" type="checkbox"> Show diagnostics overlay</label>
+            <div class="ss-row ss-tight">
+              <button class="btn btn-ghost ss-sm" id="btnAggressive" type="button">Aggressive Preset</button>
+              <button class="btn btn-ghost ss-sm" id="btnRestoreDefaults" type="button">Restore Defaults</button>
             </div>
-
-            <div class="row-zen" style="margin-top:8px; width:100%">
-              <div style="flex:1; min-width:180px">
-                <label>Reveal End Silence (ms)</label>
-                <input id="inpRevealEndSilence" class="input" type="number" min="300" max="2000" step="25" />
-              </div>
-              <div style="flex:1; min-width:180px">
-                <label>Input Timeout</label>
-                <input id="inpInputTimeout" class="input" type="number" min="0" max="3600000" step="250" />
-              </div>
-            </div>
-
-            <div class="row-zen" style="margin-top:8px; width:100%; align-items:center;">
-              <label style="display:flex; align-items:center; gap:8px;">
-                <input id="chkDiagnostics" type="checkbox" />
-                Show diagnostics overlay
-              </label>
-            </div>
-
-            <div class="row-zen" style="margin-top:8px; width:100%">
-              <div style="flex:1; min-width:180px">
-                <label>Teal Tolerance</label>
-                <input id="inpTealTol" class="input" type="number" min="0" max="180" step="1" />
-              </div>
-              <div style="flex:1; min-width:180px">
-                <label>Green Tolerance</label>
-                <input id="inpGreenTol" class="input" type="number" min="0" max="180" step="1" />
-              </div>
-              <div style="flex:1; min-width:180px">
-                <label>Min Samples Fraction (0..1)</label>
-                <input id="inpMinSamplesFrac" class="input" type="number" min="0" max="1" step="0.05" />
-              </div>
-            </div>
-
-            <div class="row-zen" style="margin-top:8px">
-              <button id="btnRestoreDefaults" class="btn btn-ghost">Restore Advanced Defaults</button>
-            </div>
-          </details>
-
-          <div class="status-zen" id="status">
-            <div class="cell">FPS: <strong id="fps">0</strong></div>
-            <div class="cell">Phase: <strong id="phase">idle</strong></div>
-            <div class="cell">Round: <strong id="round">1</strong></div>
           </div>
         </div>
-      </section>
+      </details>
+    </details>
 
-      <section class="card">
-        <div class="panel-title" style="margin-bottom:8px;">Preview</div>
+    <section class="card zen-preview-card">
+      <div class="sec-head"><div class="panel-title">Preview</div></div>
+      <div class="ss-stage">
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and fit the box to the tiles.</div>
         <div class="preview-zen" id="previewWrap">
           <div id="guideHeader" class="guideHeader" style="display:none">Step 1 / 1</div>
           <video id="video" autoplay playsinline muted></video>
           <canvas id="overlay" class="overlay pe-none"></canvas>
         </div>
-      </section>
+      </div>
     </section>
   `;
-
   zenEngine = initEngine();
 }
 
@@ -3314,9 +3260,20 @@ function initSchoolRecEngine(){
     }
   }
 
+  // [Screen Reading Controls label, Optimal Solution label, what to do next]
+  function currentStep(){
+    if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
+    if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
+    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board and drag a box around the 4×4 tiles.'];
+    if (!detectionActive) return ['Ready to detect', plan ? 'Detection stopped' : 'Detection not started', 'Press Start Detection to read the board.'];
+    return ['Detecting', plan ? 'Live' : 'Reading board…', 'Waiting for a clear read of the board…'];
+  }
   function renderResults(){
+    const [scanLabel, solutionLabel, nextStep] = currentStep();
+    $('srScanState').textContent = scanLabel;
+    $('srSolutionState').textContent = solutionLabel;
     if (!board || !plan){
-      resultsShell.innerHTML = `<div class="placeholder" style="height:120px;">${detectionActive ? 'Waiting for a clear read of the board…' : 'Start detection to read the board.'}</div>`;
+      resultsShell.innerHTML = `<div class="placeholder" style="height:120px;">${nextStep}</div>`;
       elScore.textContent='-';
       return;
     }
@@ -3529,6 +3486,7 @@ function initSchoolRecEngine(){
     if (!commitEditorRectToBoard()) return;
     editor.mode='idle'; setOverlayPointer(false);
     btnDoneEdit.disabled=true; quickResizeGroup.style.display='none';
+    renderResults();
     drawOverlay();
   }
 
@@ -3628,6 +3586,7 @@ function initSchoolRecEngine(){
       try { if ('contentHint' in track) track.contentHint='detail'; } catch(_){}
       btnCapture.disabled=true; btnStopCapture.disabled=false; btnSetBoard.disabled=false;
       running=true; startLoops();
+      renderResults();
     } catch(e){
       console.error(e);
       alert('Screen/window capture was not granted.');
@@ -3671,6 +3630,7 @@ function initSchoolRecEngine(){
     btnDoneEdit.disabled=false; quickResizeGroup.style.display='flex';
     try { if (document.activeElement && document.activeElement!==overlay) document.activeElement.blur(); } catch(_){}
     overlay.focus();
+    renderResults();
     drawOverlay();
   });
   btnDoneEdit.addEventListener('click', finishEdit);
@@ -3686,6 +3646,7 @@ function initSchoolRecEngine(){
   btnStop.addEventListener('click', ()=>{
     detectionActive=false; btnStart.disabled=!hasBoard; btnStop.disabled=true;
     guideHeader.style.display='none';
+    renderResults();
   });
 
   // ---- sizing hooks
@@ -3714,116 +3675,92 @@ function initSchoolRecEngine(){
 let schoolRecEngine = null;
 async function schoolRecInit(root){
   root.innerHTML = `
-    <section class="card">
-      <div class="title">School Screen Record</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li>Mirror or cast your device to your computer (native apps, Discord, etc.), then capture that window here.</li>
-          <li><strong>Flow:</strong> Start Capture → Set Board → Done → Start Detection.</li>
-          <li><strong>Set Board:</strong> drag a square around the 4×4 tiles only, edge to edge. Leave the white dots outside the box.</li>
-          <li><strong>To adjust board:</strong> Arrow keys to move, + / = to grow, - to shrink, Enter = Done.</li>
-          <li>Badges appear on the white dots: <strong>×1</strong> = tap that dot once, <strong>×2</strong> = tap it twice. The plan updates live as you tap, so you can follow it in any order.</li>
-          <li>When several plans reach the top score, the one with the fewest taps is shown.</li>
-          <li>If tiles show as unclear, open Advanced, turn on diagnostics, and raise the Tolerance a little. If your stream changes colours a lot (HDR, heavy compression), try Hue mode.</li>
-          <li>If you are having trouble, try a different browser (Chrome/Edge/Brave recommended).</li>
-          <li>This is fan made. Don't bug souptheduck about this helper lol.</li>
-        </ul>
+    <h2 class="title tab-title">School Screen Record</h2>
+
+    <details class="card sec-fold how-to" data-how="school-rec"${howOpen('school-rec')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> and choose that window.</li>
+        <li>Press <strong>Set Board</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
+        <li>Press <strong>Start Detection</strong>.</li>
+        <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
+      </ol>
+      <div class="sub-title">Tips</div>
+      <ul>
+        <li>You always get the highest score your board allows, in the fewest taps.</li>
+      </ul>
+      <div class="sub-title">Troubleshooting</div>
+      <ul>
+        <li><strong>Tiles show as unclear:</strong> open <strong>Advanced Settings</strong>, turn on the diagnostics overlay and raise the tolerance a little.</li>
+        <li><strong>Colors look off (HDR or heavy compression):</strong> change the match mode to Hue.</li>
+        <li><strong>Still stuck:</strong> try Chrome, Edge or Brave.</li>
+      </ul>
+      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
+    </details>
+
+    <details class="card sec-fold scan-panel" open>
+      <summary>
+        <span class="panel-title">Screen Reading Controls</span>
+        <span class="ss-row ss-tight scan-badges">
+          <span class="badge scan-live">FPS: <span id="srFps">0</span></span>
+          <span class="badge scan-live">Read: <span id="srRead">-</span></span>
+          <span class="badge scan-live">Score: <span id="srScore">-</span></span>
+          <span class="badge" id="srScanState"></span>
+        </span>
+      </summary>
+      <div class="ss-row">
+        <button class="btn btn-primary scan-swap scan-capture" id="srBtnCapture" type="button">Capture Window</button>
+        <button class="btn btn-ghost scan-swap" id="srBtnStopCapture" type="button" disabled>Stop Capture</button>
+        <button class="btn btn-primary scan-start" id="srBtnStart" type="button" disabled>Start Detection</button>
+        <button class="btn btn-ghost scan-swap" id="srBtnStop" type="button" disabled>Stop Detection</button>
       </div>
-    </section>
-
-    <section class="layout-zen layout-srec">
-      <section class="card">
-        <div class="panel-title" style="margin-bottom:8px;">Controls</div>
-        <div class="controls-zen">
-          <div class="row-zen">
-            <button id="srBtnCapture" class="btn btn-primary"><span class="step-num">1</span>Start Capture</button>
-            <button id="srBtnStopCapture" class="btn btn-ghost" disabled>Stop Capture</button>
+      <div class="ss-row ss-tight" style="margin-top:10px">
+        <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board</button>
+        <button class="btn btn-primary ss-sm scan-swap" id="srBtnDoneEdit" type="button" disabled>Done</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board</button>
+      </div>
+      <div class="ss-note scan-resize" id="srQuickResizeGroup" style="display:none">
+        <span>Drag the box around the 4×4 tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
+        <span class="ss-row ss-tight">Resize by 10px:
+          <button class="btn btn-ghost ss-sm" id="srBtnShrinkBoard" type="button" aria-label="Shrink board by 10 pixels">−</button>
+          <button class="btn btn-ghost ss-sm" id="srBtnGrowBoard" type="button" aria-label="Grow board by 10 pixels">+</button>
+        </span>
+      </div>
+      <details class="details-zen zen-adv scan-adv">
+        <summary>Advanced Settings</summary>
+        <div class="ss-settings">
+          <div class="ss-grid2">
+            <label><span class="ss-label">Match mode</span>
+              <select id="srSelMatchMode" class="select-zen ss-select">
+                <option value="rgb" selected>RGB distance (default)</option>
+                <option value="hue">Hue distance (HDR/Meet/Discord)</option>
+              </select></label>
+            <label><span class="ss-label">Tolerance</span>
+              <input id="srInpTol" class="input" type="number" min="1" max="255" step="1" /></label>
+            <label><span class="ss-label">Min vote share (0..1)</span>
+              <input id="srInpVote" class="input" type="number" min="0.05" max="1" step="0.05" /></label>
+            <label><span class="ss-label">Stable reads</span>
+              <input id="srInpStable" class="input" type="number" min="1" max="30" step="1" /></label>
           </div>
-
-          <div class="row-zen">
-            <button id="srBtnSetBoard" class="btn btn-primary" disabled><span class="step-num">2</span>Set Board</button>
-            <button id="srBtnDoneEdit" class="btn btn-primary" disabled><span class="step-num">3</span>Done</button>
-            <button id="srBtnClearBoard" class="btn btn-ghost" disabled>Clear</button>
-            <div id="srQuickResizeGroup" style="display:none; flex-direction:column; gap:8px; width:100%;">
-              <ul style="margin:0; padding-left:18px; color:#9eb6c8; font-size:12px; line-height:1.7;">
-                <li>Use arrow keys to move board</li>
-                <li>Use +/= to increase board size by 1px</li>
-                <li>Use - to decrease board size by 1px</li>
-                <li>Use the buttons below to alter size by 10px</li>
-              </ul>
-              <div style="display:flex; align-items:center; gap:10px;">
-                <span style="color:#9eb6c8; font-size:12px; font-weight:600;">Quick resize:</span>
-                <button id="srBtnShrinkBoard" class="btn btn-ghost">−</button>
-                <button id="srBtnGrowBoard" class="btn btn-ghost">+</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="row-zen">
-            <button id="srBtnStart" class="btn btn-primary" disabled><span class="step-num">4</span>Start Detection</button>
-            <button id="srBtnStop" class="btn btn-ghost" disabled>Stop Detection</button>
-          </div>
-
-          <details class="details-zen">
-            <summary>Advanced</summary>
-            <div class="row-zen" style="margin-top:8px; width:100%">
-              <div style="flex:1; min-width:180px">
-                <label>Match Mode</label>
-                <select id="srSelMatchMode" class="select-zen">
-                  <option value="rgb" selected>RGB distance (default)</option>
-                  <option value="hue">Hue distance (HDR/Meet/Discord)</option>
-                </select>
-              </div>
-              <div style="flex:1; min-width:140px">
-                <label>Tolerance</label>
-                <input id="srInpTol" class="input" type="number" min="1" max="255" step="1" />
-              </div>
-            </div>
-            <div class="row-zen" style="margin-top:8px; width:100%">
-              <div style="flex:1; min-width:140px">
-                <label>Min Vote Share (0..1)</label>
-                <input id="srInpVote" class="input" type="number" min="0.05" max="1" step="0.05" />
-              </div>
-              <div style="flex:1; min-width:140px">
-                <label>Stable Reads</label>
-                <input id="srInpStable" class="input" type="number" min="1" max="30" step="1" />
-              </div>
-            </div>
-            <div class="row-zen" style="margin-top:8px; width:100%; align-items:center;">
-              <label style="display:flex; align-items:center; gap:8px;">
-                <input id="srChkDiagnostics" type="checkbox" />
-                Show diagnostics overlay (what each tile was read as)
-              </label>
-            </div>
-            <div class="row-zen" style="margin-top:8px">
-              <button id="srBtnRestoreDefaults" class="btn btn-ghost">Restore Advanced Defaults</button>
-            </div>
-          </details>
-
-          <div class="status-zen">
-            <div class="cell">FPS: <strong id="srFps">0</strong></div>
-            <div class="cell">Read: <strong id="srRead">-</strong></div>
-            <div class="cell">Score: <strong id="srScore">-</strong></div>
+          <div>
+            <label class="ss-check" style="margin:0 0 12px"><input id="srChkDiagnostics" type="checkbox"> Show diagnostics overlay (what each tile was read as)</label>
+            <div><button class="btn btn-ghost ss-sm" id="srBtnRestoreDefaults" type="button">Restore Defaults</button></div>
           </div>
         </div>
-      </section>
-
-      <div style="display:grid; gap:16px; min-width:0;">
-        <section class="card">
-          <div class="panel-title" style="margin-bottom:8px;">Preview</div>
-          <div class="preview-zen" id="srPreviewWrap">
-            <div id="srGuideHeader" class="guideHeader" style="display:none"></div>
-            <video id="srVideo" autoplay playsinline muted></video>
-            <canvas id="srOverlay" class="overlay pe-none"></canvas>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="panel-title" style="margin-bottom:8px;">Optimal Solution</div>
-          <div id="srResultsShell"></div>
-        </section>
+      </details>
+      <div class="ss-stage">
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and drag a box around the 4×4 tiles.</div>
+        <div class="preview-zen" id="srPreviewWrap">
+          <div id="srGuideHeader" class="guideHeader" style="display:none"></div>
+          <video id="srVideo" autoplay playsinline muted></video>
+          <canvas id="srOverlay" class="overlay pe-none"></canvas>
+        </div>
       </div>
+    </details>
+
+    <section class="card">
+      <div class="sec-head"><div class="panel-title">Optimal Solution</div><span class="badge" id="srSolutionState"></span></div>
+      <div id="srResultsShell"></div>
     </section>
   `;
   schoolRecEngine = initSchoolRecEngine();
@@ -4482,31 +4419,37 @@ let soulsApp = null;
 
 async function soulsInit(root) {
   root.innerHTML = `
-    <section class="card">
-      <div class="title">Soulstone Builds</div>
-      <div class="instructions">
-        <h3>How to Use</h3>
-        <ul>
-          <li>Open the <strong>Gear</strong> screen. Take a screenshot of each inventory page, or capture your mirrored screen here and flip through the pages.</li>
-          <li><strong>When capturing, set the areas first.</strong> Press <strong>Set Inventory Area</strong> and drag a box around all 24 inventory slots (empty ones too), edge to edge. Do the same with <strong>Set Equipped Area</strong> around your soulstone and 3 glyphs. The reader then knows where every slot is, which works far better on a soft video picture. The boxes are remembered.</li>
-          <li>If a page looks short, press <strong>Rescan</strong> on it and show that page again. Each page's preview shows which slots were read.</li>
-          <li>Add the screens with <strong>Open Screenshots</strong>, paste (Ctrl/⌘ V), drop, or <strong>Add This Screen</strong> while capturing. Your equipped soulstone and glyphs are read from the same screen.</li>
-          <li>Glyphs are read straight from the tile: the top corners are the two affixes, bottom-left is the stat, bottom-right is the curse. The border colour by each corner is the points (green 1, blue 2, purple 3) or the stat tier.</li>
-          <li>Soulstones only show a range of points by colour (green 1–3, blue 4–5, purple 6–7, orange 8–10). Builds use cautious estimates until a soulstone is confirmed, and the soulstones that could make your best build are listed for you to confirm.</li>
-          <li>To confirm, open the game's <strong>Inventory Viewer</strong>, scroll to the soulstone and add that screen here; the exact numbers are read from it. You can also type them under <strong>Your Items</strong>. They are remembered.</li>
-          <li>Scan your inventory pages from the Gear screen. Inventory Viewer screens are only used for exact soulstone points.</li>
-          <li>Pick your affixes in priority order. Builds are ranked by your #1 affix level, then #2, and so on, then the weakest curse, then your preferred stat.</li>
-          <li>If a tile is read wrong, tap it under Your Items and fix it. Fixes teach the reader what that icon looks like.</li>
-          <li>Unrolled soulstones (white borders) and other gear are skipped.</li>
-        </ul>
-      </div>
-    </section>
+    <h2 class="title tab-title">Soulstone Builds</h2>
 
-    <section class="card">
-      <div class="ss-head">
-        <div class="panel-title">Scan Inventory</div>
-        <span class="badge" id="ssSrc">No screen yet</span>
-      </div>
+    <details class="card sec-fold how-to" data-how="souls"${howOpen('souls')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>Open the <strong>Gear</strong> screen in the game.</li>
+        <li>Add each inventory page. Use <strong>Open Screenshots</strong>, paste or drop them in, or press <strong>Capture Window</strong> and then <strong>Add This Screen</strong> on each page. Your equipped items are read from the same screen.</li>
+        <li>Under <strong>Build Settings</strong>, pick your affixes in priority order.</li>
+        <li>See your <strong>Best Builds</strong>. They're ranked by your first affix's level, then the second and so on, then the weakest curse, then your preferred stat.</li>
+      </ol>
+      <div class="sub-title">Capturing Live</div>
+      <ul>
+        <li>Set the areas first. Press <strong>Set Inventory Area</strong> and drag a box around all 24 slots, including empty ones. Then press <strong>Set Equipped Area</strong> and box your soulstone and 3 glyphs. The boxes are remembered.</li>
+        <li>If a page is missing items, press <strong>Rescan</strong> on it and show that page again. <strong>Preview</strong> shows which slots were read.</li>
+      </ul>
+      <div class="sub-title">Exact Soulstone Points</div>
+      <ul>
+        <li>The Gear screen only shows a range by color: green 1–3, blue 4–5, purple 6–7, orange 8–10. Builds use cautious estimates until you confirm the numbers.</li>
+        <li>To confirm, open the soulstone in the game's <strong>Inventory Viewer</strong> and add that screen, or type the numbers under <strong>Your Items</strong>. They're remembered.</li>
+      </ul>
+      <div class="sub-title">Reading a Glyph</div>
+      <ul>
+        <li>The top corners are its two affixes, bottom left is the stat and bottom right is the curse.</li>
+        <li>Border colors show affix and curse points (green 1, blue 2, purple 3) and the stat's tier.</li>
+        <li>If something was read wrong, tap it under <strong>Your Items</strong> to fix it. The reader learns from your fixes.</li>
+        <li>Unrolled soulstones (white borders) and other gear are skipped.</li>
+      </ul>
+    </details>
+
+    <details class="card sec-fold" id="ssScanCard" open>
+      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="ssCapture" type="button">Capture Window</button>
         <button class="btn btn-ghost" id="ssStop" type="button" hidden>Stop Capture</button>
@@ -4530,24 +4473,19 @@ async function soulsInit(root) {
       </div>
       <div class="hint" id="ssAreaHint"></div>
       <div class="hint" id="ssLast"></div>
-    </section>
+    </details>
 
-    <section class="card" id="ssItemsCard">
-      <div class="ss-head">
-        <div class="panel-title">Your Items</div>
-        <div class="ss-row ss-tight">
-          <span class="badge" id="ssCounts">Nothing scanned yet</span>
-          <button class="btn btn-ghost ss-sm" id="ssClear" type="button">Clear All</button>
-        </div>
-      </div>
+    <details class="card sec-fold" id="ssItemsCard">
+      <summary><span class="panel-title">Your Items</span><span class="badge" id="ssCounts">Nothing scanned yet</span></summary>
+      <div class="ss-row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn btn-ghost ss-sm" id="ssClear" type="button">Clear All</button></div>
       <div id="ssConfirm" class="ss-note" hidden></div>
       <div id="ssUnknown"></div>
       <div id="ssPages"></div>
       <div id="ssItems"></div>
-    </section>
+    </details>
 
-    <section class="card">
-      <div class="panel-title" style="margin-bottom:10px;">Build Settings</div>
+    <details class="card sec-fold" id="ssSettingsCard">
+      <summary><span class="panel-title">Build Settings</span></summary>
       <div class="ss-settings">
         <div>
           <div class="ss-label">Affix priority</div>
@@ -4579,10 +4517,10 @@ async function soulsInit(root) {
           <button class="btn btn-ghost ss-sm" id="ssGrimAdd" type="button" style="margin-top:8px">Add Grimoire</button>
         </div>
       </div>
-    </section>
+    </details>
 
     <section class="card">
-      <div class="ss-head">
+      <div class="sec-head">
         <div class="panel-title">Best Builds</div>
         <span class="badge" id="ssConsidered"></span>
       </div>
@@ -5223,7 +5161,15 @@ async function createSoulsApp(root) {
     n.hidden = !p;
     if (p) n.innerHTML = `<strong>Rescanning Page ${p.n}.</strong> Show that page again, then ${stream ? 'press <strong>Add This Screen</strong> (or wait, if adding automatically)' : 'add its screenshot'}. Its items will be replaced with the new read.`;
   }
+  // Your Items and Build Settings stay folded until something is scanned; after that the user decides
+  let hadItems = false;
+  function foldSections() {
+    const has = !!(S.equipped.length || S.pages.length || unknown.length);
+    if (has === hadItems) return;
+    hadItems = has; $('ssItemsCard').open = has; $('ssSettingsCard').open = has;
+  }
   function renderItems() {
+    foldSections();
     const items = allItems();
     const g = items.filter(x => x.it.kind === 'glyph').length, s = items.filter(x => x.it.kind === 'soulstone').length;
     $('ssCounts').textContent = items.length ? `${g} glyph${g === 1 ? '' : 's'} · ${s} soulstone${s === 1 ? '' : 's'} · ${S.pages.length} page${S.pages.length === 1 ? '' : 's'}` : 'Nothing scanned yet';
@@ -5258,7 +5204,7 @@ async function createSoulsApp(root) {
     const ptsSel = (key, v) => `<select class="select-zen ss-select ss-narrow" data-ef="${key}">${[1, 2, 3].map(n => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
     const curseSel = `<select class="select-zen ss-select" data-ef="curse">${SSE.CURSES.map(n => `<option${it.curse && n === it.curse.name ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
     host.innerHTML = `<div class="ss-editor">
-      <div class="ss-row"><img class="ss-thumb ss-big" src="${it.thumb}" alt=""><div><div class="panel-title">Fix this ${it.kind}</div><div class="hint">${esc(x.where)}</div></div></div>
+      <div class="ss-row"><img class="ss-thumb ss-big" src="${it.thumb}" alt=""><div><div class="sub-title">Fix this ${it.kind}</div><div class="hint">${esc(x.where)}</div></div></div>
       ${it.aff.map((a, i) => `<div class="ss-row ss-tight"><span class="ss-label ss-w">Affix ${i + 1}</span>${affSel(i, a)}${it.kind === 'glyph' ? ptsSel('p' + i, a.pts) : ''}</div>`).join('')}
       ${it.curse ? `<div class="ss-row ss-tight"><span class="ss-label ss-w">Curse</span>${curseSel}${it.kind === 'glyph' ? ptsSel('pc', it.curse.pts) : ''}</div>` : ''}
       ${it.kind === 'glyph' ? `<div class="ss-row ss-tight"><span class="ss-label ss-w">Stat</span>
@@ -5436,6 +5382,7 @@ async function createSoulsApp(root) {
     for (const f of [...(e.dataTransfer?.files || [])]) if (f.type.startsWith('image/')) await addImageBlob(f, `Read ${f.name}`);
   });
   on(window, 'resize', drawPreview);
+  on($('ssScanCard'), 'toggle', drawPreview);
   on($('ssSetInv'), 'click', () => startDraw('inv'));
   on($('ssSetEq'), 'click', () => startDraw('eq'));
   on($('ssClearAreas'), 'click', () => { S.areas = {}; drawMode = null; afterAreaChange(); });
@@ -5502,7 +5449,7 @@ async function createSoulsApp(root) {
     if (b && b.dataset.unk) return labelUnknown(b.dataset.unk, b.dataset.as);
     if (b && b.dataset.typefor) { const el = root.querySelector(`input.ss-num[data-sv="${b.dataset.typefor}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true }); } return; }
     if (b && b.dataset.viewerfor) { $('ssFile').click(); return; }
-    if (b && b.dataset.prescan) { rescanId = rescanId === b.dataset.prescan ? null : b.dataset.prescan; renderRescan(); renderItems(); if (rescanId) $('ssStage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (b && b.dataset.prescan) { rescanId = rescanId === b.dataset.prescan ? null : b.dataset.prescan; renderRescan(); renderItems(); if (rescanId) { $('ssScanCard').open = true; $('ssStage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
     if (b && b.dataset.pview) { openPreview = openPreview === b.dataset.pview ? null : b.dataset.pview; renderItems(); return; }
     if (b && b.dataset.pdel) { S.pages = S.pages.filter(p => p.id !== b.dataset.pdel); save(); renderItems(); scheduleBuilds(); return; }
     const st = S.settings;
