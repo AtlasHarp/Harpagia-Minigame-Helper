@@ -608,7 +608,7 @@ body::after{
 .sv-keep{ display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.12); background:var(--panel-2); color:#9eb6c8; border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
 .sv-keep.is-on{ border-color:#49D08C; background:rgba(73,208,140,.15); color:#e6fff2; }
 .sv-better{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; color:#9eb6c8; font-size:12px; }
-.ad-result{ margin-top:14px; padding:14px 16px; border-radius:12px; background:var(--panel-2); border-left:4px solid #9eb6c8; }
+.ad-result{ margin-bottom:14px; padding:14px 16px; border-radius:12px; background:var(--panel-2); border-left:4px solid #9eb6c8; }
 .ad-result.is-go, .ad-result.is-good{ border-color:#49D08C; } .ad-result.is-bad{ border-color:var(--red); } .ad-result.is-warn{ border-color:#F1C40F; }
 .ad-head{ font-size:24px; font-weight:900; color:#EAF2F8; } .ad-text{ color:#cfe0ee; font-size:14px; line-height:1.5; margin:4px 0 8px; }
 .ad-want{ display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; margin-top:12px; } .ad-want label{ display:flex; align-items:center; gap:8px; color:#cfe0ee; font-weight:800; font-size:14px; } .ad-want .ad-ic{ width:28px; height:28px; border-radius:6px; }
@@ -620,7 +620,7 @@ body::after{
 .ad-dia{ display:flex; gap:8px; flex:1 1 180px; } .ad-dia i{ width:11px; height:11px; transform:rotate(45deg); background:#5d6d7a; }
 .ad-dia.is-app i:not(.w):not(.f){ background:#afb0b0; }
 .ad-dia i.w{ background:#49D08C; } .ad-dia i.f{ background:var(--red); }
-.ad-colors{ display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; } .ad-colors .ss-label{ margin:0; } .ad-colors .seg-btn{ padding:7px 12px; font-size:13px; }
+.ad-colors{ margin-top:14px; display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; } .ad-colors .ss-label{ margin:0; } .ad-colors .seg-btn{ padding:7px 12px; font-size:13px; }
 .ad-colors-note{ color:#9eb6c8; font-size:13px; }
 #svResults > .sub-title{ margin:16px 0 8px; }
 .ss-fold{ margin-top:12px; } .sv-item .ss-fold{ margin:6px 4px 4px; }
@@ -6004,9 +6004,9 @@ async function advisorInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>In the game, open the <strong>Enchantress</strong> and choose <strong>Soulstones</strong>.</li>
-        <li>Press <strong>Capture Window</strong> and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Your Soulstone</strong>.</li>
+        <li>Press <strong>Capture Window</strong> and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Current Soulstone</strong>.</li>
         <li>Choose a <strong>Target</strong>.</li>
-        <li>Enchant the line shown under <strong>Soulstone Preferences</strong>. The advice updates after every roll.</li>
+        <li>Enchant the line shown under <strong>Current Soulstone</strong>. The advice updates after every roll.</li>
       </ol>
       <div class="sub-title">Targets</div>
       <ul>
@@ -6018,7 +6018,7 @@ async function advisorInit(root) {
       <div class="sub-title">If a Reading Looks Wrong</div>
       <ul>
         <li>Make the phone window larger and keep all four lines and the <strong>Success Rate</strong> in view.</li>
-        <li>Correct the numbers under <strong>Your Soulstone</strong>. Your correction stays until the screen changes.</li>
+        <li>Correct the numbers under <strong>Current Soulstone</strong>. Your correction stays until the screen changes.</li>
       </ul>
     </details>
 
@@ -6046,14 +6046,6 @@ async function advisorInit(root) {
       </div>
       <div id="adWant" class="ad-want" role="group" aria-label="Successes wanted on each affix"></div>
       <div class="ss-note" id="adOdds"><strong>Choosing affixes makes 9/6/3 much rarer.</strong> On a new soulstone, the chance is about 3.9% (1 in 25) in any order, 1.6–2.0% with one affix chosen, and only 1.1% (1 in 91) with all three chosen.</div>
-      <div id="adResult" class="ad-result" aria-live="polite"></div>
-    </section>
-
-    <section class="card">
-      <div class="sec-head">
-        <div class="panel-title">Your Soulstone</div>
-        <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
-      </div>
       <div class="ad-colors">
         <span class="ss-label" id="adColorsLabel">Gem colors</span>
         <div class="segmented" role="group" aria-labelledby="adColorsLabel">
@@ -6062,6 +6054,14 @@ async function advisorInit(root) {
         </div>
         <span class="ad-colors-note" id="adColorsNote" hidden>The app’s colors are picked up when a soulstone with successes and fails is scanned.</span>
       </div>
+    </section>
+
+    <section class="card">
+      <div class="sec-head">
+        <div class="panel-title">Current Soulstone</div>
+        <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
+      </div>
+      <div id="adResult" class="ad-result" aria-live="polite"></div>
       <div id="adLines"></div>
       <div class="ss-row" style="margin-top:12px">
         <button class="btn btn-ghost ss-sm" id="adUndo" type="button">Undo</button>
@@ -6126,7 +6126,7 @@ function createAdvisorApp() {
   const met = (g) => { const w = A.lines.slice(0, 3).map((l) => l.wins).sort((a, b) => b - a); return A.lines[3].wins <= 4 && (g === '963' ? orders(A.want).some((o) => o.every((n, i) => A.lines[i].wins >= n)) : GOALS[g].every((n, i) => w[i] >= n)); };
   function advice() {
     if (unclear) return { kind: 'warn', head: 'No advice yet', text: unclear };
-    if (!ADR.possible(A.lines, A.q)) return { kind: 'warn', head: 'No advice yet', text: 'These results can’t lead to this success rate. Check the numbers under Your Soulstone.' };
+    if (!ADR.possible(A.lines, A.q)) return { kind: 'warn', head: 'No advice yet', text: 'These results can’t lead to this success rate. Check the numbers under Current Soulstone.' };
     const targets = goal === '963' ? ['963', '666'] : ['666'], done = total(A) === 40, name = (g) => GOALS[g].join('/') + (g === '963' && A.want.some(Boolean) ? ' with your choices' : '');
     const hit = targets.find(met);
     if (done) return hit ? { kind: 'good', head: `${name(hit)} reached`, text: 'Every roll is used.' } : { kind: 'bad', head: 'Target missed', text: 'Every roll is used.' };
@@ -6247,8 +6247,8 @@ function createAdvisorApp() {
     if (s === heldSig) return;
     heldSig = null; seenSig = s;
     if (r.small) { note(''); block('The phone window is too small to read reliably. Make it larger.'); return; }
-    if (r.unclear.length) { note(''); block(`Couldn’t read ${r.unclear.join(', ')}. Correct it under Your Soulstone, or show the screen again.`); return; }
-    if (!r.fits) { note(''); block('The results and the success rate on the screen don’t fit together, so something was misread. Correct it under Your Soulstone, or show the screen again.'); return; }
+    if (r.unclear.length) { note(''); block(`Couldn’t read ${r.unclear.join(', ')}. Correct it under Current Soulstone, or show the screen again.`); return; }
+    if (!r.fits) { note(''); block('The results and the success rate on the screen don’t fit together, so something was misread. Correct it under Current Soulstone, or show the screen again.'); return; }
     const sameStone = r.lines.every((l, i) => !l.name || !A.lines[i].name || l.name === A.lines[i].name), more = total(r) - total(A);
     if (live && sameStone && total(r) && r.lines.some((l, i) => l.rolls < A.lines[i].rolls || l.wins < A.lines[i].wins)) {
       note(''); block('This screen shows fewer rolls than before. If it’s a different soulstone, press New Soulstone.'); return;
