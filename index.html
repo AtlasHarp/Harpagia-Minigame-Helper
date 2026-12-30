@@ -1820,7 +1820,7 @@ function renderResults(){
         <div class="sub-title">Recommended Next Guess</div>
         <div class="mono rec-s" id="sRec">${recommended ? recommended.join('') : '-'}</div>
       </div>
-      <div><button id="sUseRec" class="btn btn-primary" ${recommended ? '' : 'disabled'}>Use this guess</button></div>
+      <div><button id="sUseRec" class="btn btn-primary scan-idle" ${recommended ? '' : 'disabled'}>Use this guess</button></div>
     </div>
     <div class="summary-s">
       <div class="sub-title" style="margin:0">Remaining Possibilities</div>
