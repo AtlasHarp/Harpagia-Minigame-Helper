@@ -3449,7 +3449,7 @@ async function zenInit(root) {
       <details id="advDetails" class="details-zen zen-adv scan-adv">
         <summary>Advanced Settings</summary>
         <div class="ss-settings">
-          <div class="ss-grid2">
+          <div class="ss-grid2" style="grid-template-columns:repeat(auto-fit, minmax(max(190px, 30%), 1fr))">
             <label><span class="ss-label">Match mode</span>
               <select id="selMatchMode" class="select-zen ss-select">
                 <option value="rgb" selected>RGB distance (default)</option>
@@ -3461,8 +3461,6 @@ async function zenInit(root) {
               <input id="inpGreenTol" class="input" type="number" min="0" max="180" step="1" /></label>
             <label><span class="ss-label">Min samples fraction (0..1)</span>
               <input id="inpMinSamplesFrac" class="input" type="number" min="0" max="1" step="0.05" /></label>
-          </div>
-          <div class="ss-grid2">
             <label><span class="ss-label">Reveal end silence (ms)</span>
               <input id="inpRevealEndSilence" class="input" type="number" min="300" max="2000" step="25" /></label>
             <label><span class="ss-label">Input timeout (ms)</span>
