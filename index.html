@@ -2679,9 +2679,9 @@ function initEngine(){
     // A resized/re-shared window can leave the board box partly outside the frame, and the
     // copy then fails every frame. Say so instead of silently detecting nothing.
     if (rect.x + rect.width > video.videoWidth || rect.y + rect.height > video.videoHeight){
-      elPhase.textContent = 'set board again';
+      elPhase.textContent = 'set area again';
       guideHeader.style.display='block';
-      guideHeader.textContent = 'Shared window changed size. Press Set Board again.';
+      guideHeader.textContent = 'Shared window changed size. Press Set Board Area again.';
       return;
     }
     try { fr.copy(video, rect); }
@@ -3047,7 +3047,7 @@ async function zenInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
-        <li>Choose your difficulty, press <strong>Set Board</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
+        <li>Choose your difficulty, press <strong>Set Board Area</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
         <li>Press Train on your phone.</li>
         <li>Follow the Preview: <strong>tap the green tile now. Magenta is the next one.</strong></li>
       </ol>
@@ -3085,9 +3085,9 @@ async function zenInit(root) {
           <option value="hard">Hard (6×6)</option>
           <option value="expert" selected>Expert (6×6)</option>
         </select>
-        <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board</button>
+        <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board Area</button>
         <button class="btn btn-primary ss-sm scan-swap" id="btnDoneEdit" type="button" disabled>Done</button>
-        <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board Area</button>
         <button class="btn btn-ghost ss-sm scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
       </div>
       <div class="ss-note scan-resize" id="quickResizeGroup" style="display:none">
@@ -3133,7 +3133,7 @@ async function zenInit(root) {
     <section class="card zen-preview-card">
       <div class="sec-head"><div class="panel-title">Preview</div></div>
       <div class="ss-stage">
-        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and fit the box to the tiles.</div>
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board Area and fit the box to the tiles.</div>
         <div class="preview-zen" id="previewWrap">
           <div id="guideHeader" class="guideHeader" style="display:none">Step 1 / 1</div>
           <video id="video" autoplay playsinline muted></video>
@@ -3346,7 +3346,7 @@ function initSchoolRecEngine(){
   function currentStep(){
     if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
     if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
-    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board and drag a box around the 4×4 tiles.'];
+    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board Area and drag a box around the 4×4 tiles.'];
     return ['Detecting', plan ? 'Live' : 'Reading board…', 'Waiting for a clear read of the board…'];
   }
   function renderResults(){
@@ -3746,7 +3746,7 @@ async function schoolRecInit(root){
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
-        <li>Press <strong>Set Board</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
+        <li>Press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -3772,9 +3772,9 @@ async function schoolRecInit(root){
         </span>
       </summary>
       <div class="ss-row ss-tight">
-        <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board</button>
+        <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board Area</button>
         <button class="btn btn-primary ss-sm scan-swap" id="srBtnDoneEdit" type="button" disabled>Done</button>
-        <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board Area</button>
       </div>
       <div class="ss-note scan-resize" id="srQuickResizeGroup" style="display:none">
         <span>Drag the box around the 4×4 tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
@@ -3806,7 +3806,7 @@ async function schoolRecInit(root){
         </div>
       </details>
       <div class="ss-stage">
-        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and drag a box around the 4×4 tiles.</div>
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board Area and drag a box around the 4×4 tiles.</div>
         <div class="preview-zen" id="srPreviewWrap">
           <div id="srGuideHeader" class="guideHeader" style="display:none"></div>
           <video id="srVideo" autoplay playsinline muted></video>
