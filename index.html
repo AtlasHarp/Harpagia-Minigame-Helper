@@ -389,7 +389,8 @@ body::after{
 .results-s{ min-height:var(--results-min-h-sanctum); }
 .summary-s{ display:flex; justify-content:space-between; align-items:center; background:var(--panel-2); border-radius:12px; padding:12px 14px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .count{ font-size:26px; font-weight:900; color:#49D08C; text-shadow:0 2px rgba(0,0,0,.35); }
-.recommend{ margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
+.rec-s{ margin-top:4px; font-size:44px; line-height:1.1; font-weight:900; letter-spacing:.08em; color:#49D08C; text-shadow:0 2px rgba(0,0,0,.35); }
+.recommend{ margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .collapse{ margin-top:12px; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .collapse-header{ display:flex; align-items:center; justify-content:space-between; cursor:pointer; }
 .collapse-body{ max-height:0; overflow:hidden; transition:max-height .25s ease; }
@@ -1819,16 +1820,16 @@ function renderResults(){
   const recommended = count>0 ? state.candidates[0] : null;
   const wrap = document.createElement('div');
   wrap.innerHTML = `
-    <div class="summary-s">
-      <div class="sub-title" style="margin:0">Remaining Possibilities</div>
-      <div class="count" id="sRemain">${count}</div>
-    </div>
     <div class="recommend">
       <div>
         <div class="sub-title">Recommended Next Guess</div>
-        <div class="mono" id="sRec">${recommended ? recommended.join('') : '-'}</div>
+        <div class="mono rec-s" id="sRec">${recommended ? recommended.join('') : '-'}</div>
       </div>
       <div><button id="sUseRec" class="btn btn-primary" ${recommended ? '' : 'disabled'}>Use this guess</button></div>
+    </div>
+    <div class="summary-s">
+      <div class="sub-title" style="margin:0">Remaining Possibilities</div>
+      <div class="count" id="sRemain">${count}</div>
     </div>
     <div class="collapse" id="sCollapse">
       <div class="collapse-header">
