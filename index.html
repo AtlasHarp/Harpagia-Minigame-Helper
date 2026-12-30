@@ -1656,6 +1656,23 @@ function createSanctumReader() {
   const video = $('saVideo'), view = $('saView'), stage = $('saStage');
   function note(t) { $('saNote').textContent = t; $('saNote').hidden = !t; }
 
+  // While a screen is connected, the results come first and entering guesses by hand is folded away.
+  const entry = sSlots.closest('details'), controls = stage.closest('details'), results = document.querySelector('.layout-sanctum');
+  let arranged = false;
+  function arrange(live) {
+    if (live === arranged) return;
+    arranged = live;
+    if (live) {
+      delete entry.dataset.how; entry.open = false;            // without data-how, this fold isn't saved as the player's choice
+      controls.before(results); sResultsShell.before($('saNote'));
+    } else {
+      entry.open = !!howOpen('sanctum-entry'); entry.dataset.how = 'sanctum-entry';
+      entry.after(results); stage.before($('saNote'));
+    }
+    if (!state.history.length) renderHistory();
+    if (!$('sRec')) renderResultsPlaceholder();
+  }
+
   const fitting = (n, history) => permutations(digitsForMax(n - 1)).filter((c) => history.every((h) => countPositionalMatches(c, h.guess) === h.right));
   function setHistory(n, history) {
     if (n !== state.length) {
@@ -1705,6 +1722,7 @@ function createSanctumReader() {
   }
   function startReading(s, isNew) {
     const kept = !isNew && Reader.keep.sanctum;
+    arrange(true);
     pause('Live'); $('saLive').hidden = true; note(''); stream = s; video.srcObject = s; video.play().catch(() => {});
     lastSig = seenSig = heldSig = null;
     if (kept) { heldSig = kept.held; if (kept.history.length) setHistory(kept.n, kept.history); }
@@ -1724,7 +1742,7 @@ function createSanctumReader() {
   on(stage, 'dragleave', () => stage.classList.remove('ss-drop'));
   on(stage, 'drop', (e) => { e.preventDefault(); stage.classList.remove('ss-drop'); picture([...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))); });
 
-  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => pause($('saSrc').textContent === 'Screenshot' ? 'Screenshot' : 'No screen yet') });
+  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => { pause($('saSrc').textContent === 'Screenshot' ? 'Screenshot' : 'No screen yet'); arrange(false); } });
   return {
     // leaves the screen that is showing now unread, so that a reset or a new difficulty isn't undone at once
     hold() { heldSig = seenSig = lastSig; },
@@ -1797,7 +1815,7 @@ function renderHistory(){
     const ph = document.createElement('div');
     ph.className = 'placeholder';
     ph.style.height = 'calc(var(--history-min-h-sanctum) - 10px)';
-    ph.textContent = 'No attempts yet — enter a full guess, set Right, then Confirm.';
+    ph.textContent = Reader.stream ? 'No attempts yet — your guesses appear here as you make them in the game.' : 'No attempts yet — enter a full guess, set Right, then Confirm.';
     sHistoryList.appendChild(ph);
     return;
   }
@@ -1812,7 +1830,7 @@ function renderHistory(){
 }
 
 function renderResultsPlaceholder(){
-  sResultsShell.innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-sanctum) - 10px);">Solution area — press Confirm after entering a full guess and Right count.</div>`;
+  sResultsShell.innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-sanctum) - 10px);">${Reader.stream ? 'Your next guess appears here once the Sanctum screen is showing.' : 'Solution area — press Confirm after entering a full guess and Right count.'}</div>`;
 }
 
 function renderResults(){
