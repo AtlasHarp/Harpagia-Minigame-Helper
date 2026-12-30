@@ -4590,7 +4590,8 @@ async function salvageInit(root) {
         <span class="badge" id="svCount"></span>
       </div>
       <div class="ss-row">
-        <div class="segmented" role="group" aria-label="What to salvage">
+        <span class="ss-label" id="svModeLabel" style="margin:0">Show</span>
+        <div class="segmented" role="group" aria-labelledby="svModeLabel">
           <button class="seg-btn" type="button" data-svmode="outclassed">Outclassed</button>
           <button class="seg-btn" type="button" data-svmode="unwanted">Unwanted</button>
         </div>
