@@ -2927,7 +2927,7 @@ function initEngine(){
 
   // Detection state
   function resetDetectionState({clearBoard=true}={}){
-    detectionActive=false; btnStart.disabled=!hasBoard; btnStop.disabled=true; btnResetRounds.disabled=true;
+    detectionActive=false; btnStart.disabled=clearBoard||!hasBoard; btnStop.disabled=true; btnResetRounds.disabled=true;
     phase='idle'; roundIndex=0; revealSeq=[]; inputSeq=[]; revealLenExpected=0;
     lastTealTs=0; inputStartTs=0; rearmTs=0;
     lastGreenTs=0; tealStreakIdx=-1; tealStreakFrames=0;
