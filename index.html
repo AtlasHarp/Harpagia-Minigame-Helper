@@ -535,13 +535,17 @@ body::after{
 
 /* Capture panels (Zen, School Screen Record), laid out like Soulstone Builds */
 .scan-panel .btn:disabled{ opacity:.4; cursor:not-allowed; }
-.scan-panel .scan-swap:disabled, .scan-panel .scan-start:has(+ .scan-swap:enabled){ display:none; }
-.scan-panel:has(.scan-capture:enabled) .scan-live, .scan-panel:has(.scan-capture:disabled) .scan-idle{ display:none; }
-.scan-panel:has(.scan-capture:enabled) .preview-zen, .scan-panel:has(.scan-capture:enabled) + .zen-preview-card .preview-zen{ display:none; }
-.scan-panel:has(.scan-capture:disabled) .ss-empty, .scan-panel:has(.scan-capture:disabled) + .zen-preview-card .ss-empty{ display:none; }
+.scan-panel .scan-swap:disabled{ display:none; }
+body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
+/* Shared screen reader bar */
+.reader-bar{ margin:0; }
+.reader-bar [hidden]{ display:none !important; }
+.reader-row{ display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; }
+.reader-row .ss-row{ margin-left:auto; }
+.reader-use{ color:#9eb6c8; font-size:13px; }
 .ss-stage .preview-zen video{ position:static; width:auto; height:auto; max-height:70vh; opacity:1; }
 .scan-badges{ margin-left:auto; }
-.badge.is-live{ background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
+.badge.is-live{ font-variant-numeric:tabular-nums; background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
 .badge.is-live::before{ content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:#49D08C; vertical-align:1px; }
 .sec-fold > summary .scan-badges .badge{ margin-left:0; }
 .scan-adv{ margin-top:12px; }
@@ -691,6 +695,19 @@ body::after{
       </div>
     </header>
 
+    <section class="card reader-bar" id="readerBar" aria-label="Screen Reader">
+      <div class="reader-row">
+        <div class="panel-title">Screen Reader</div>
+        <span class="badge" id="readerState">No screen yet</span>
+        <span class="reader-use" id="readerUse">Connect once, then switch between tools freely.</span>
+        <div class="ss-row">
+          <button class="btn btn-primary" id="readerStart" type="button">Capture Window</button>
+          <button class="btn btn-ghost" id="readerStop" type="button" hidden>Stop Capture</button>
+        </div>
+      </div>
+      <div class="ss-note" id="readerNote" role="status" hidden></div>
+    </section>
+
     <main id="app" class="view-container" aria-live="polite"></main>
 
     <footer class="footer">
@@ -703,7 +720,7 @@ body::after{
         <a href="#" data-jump="salvage">Salvage</a>
         <a href="#" data-jump="advisor">Soulstone Enchanting</a>
       </div>
-      <div>© 2026 Harpagia Helper — fan-made utility</div>
+      <div>© 2026 Harpagia Helper — Fan-made tool. Please don't contact souptheduck about it.</div>
     </footer>
   </div>
 
@@ -716,7 +733,8 @@ function getActiveView(){ try { return localStorage.getItem(KEY); } catch{ retur
 function setActiveView(v){ try { localStorage.setItem(KEY, v); } catch{} }
 
 const HOW_KEY = 'harpagia-how-';
-function showSource(el, text){ el.textContent = text; el.classList.toggle('is-live', text === 'Live'); }
+// where a tool's picture comes from; the shared bar already says when it is live
+function showSource(el, text){ el.textContent = text; el.hidden = text === 'Live'; }
 function howOpen(id){ try { return localStorage.getItem(HOW_KEY + id) === 'closed' ? '' : ' open'; } catch { return ' open'; } }
 // 'toggle' doesn't bubble, so listen in the capture phase
 document.addEventListener('toggle', (e) => {
@@ -735,6 +753,69 @@ function placeTip(e) {
 document.addEventListener('mouseover', placeTip);
 document.addEventListener('focusin', placeTip);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.activeElement.classList.contains('tip-i')) document.activeElement.blur(); });
+
+// === shared/reader ===
+// One screen capture for every tool. It outlives tab changes; only the open tool reads from it.
+const Reader = (() => {
+  const $ = (id) => document.getElementById(id);
+  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0;
+  const meter = document.createElement('video'); meter.muted = meter.playsInline = true;
+  const count = () => { frames++; meter.requestVideoFrameCallback(count); };
+  if (meter.requestVideoFrameCallback) meter.requestVideoFrameCallback(count);
+  setInterval(() => { fps = frames; frames = 0; if (stream) showState(); }, 1000);
+  function showState() {
+    $('readerState').textContent = !stream ? 'No screen yet' : fps ? `Live · ${fps} FPS` : 'Live';
+    $('readerState').classList.toggle('is-live', !!stream);
+  }
+  function tune() {
+    const track = stream && stream.getVideoTracks()[0]; if (!track) return;
+    const rate = tool ? tool.rate : 15;
+    try { track.contentHint = tool ? tool.hint : 'detail'; } catch {}
+    try { track.applyConstraints({ frameRate: { ideal: rate, max: rate }, width: { max: 4096 }, height: { max: 4096 } }).catch(() => {}); } catch {}
+  }
+  function render() {
+    document.body.classList.toggle('reader-on', !!stream);
+    showState();
+    $('readerStart').textContent = stream ? 'Change Window' : 'Capture Window';
+    $('readerStart').className = stream ? 'btn btn-ghost' : 'btn btn-primary';
+    $('readerStop').hidden = !stream;
+    $('readerUse').textContent = !stream ? 'Connect once, then switch between tools freely.' : tool ? '' : 'Still connected. This tool doesn’t read the screen.';
+  }
+  function note(t) { $('readerNote').textContent = t; $('readerNote').hidden = !t; }
+  function drop() {
+    if (!stream) return;
+    stream.getTracks().forEach((t) => t.stop()); stream = null; keep = {}; meter.srcObject = null; frames = fps = 0;
+    if (tool) tool.stop();
+  }
+  async function start() {
+    if (asking) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Soulstone Builds, Salvage and Soulstone Enchanting can read screenshots instead.'); return; }
+    asking = true; note('');
+    let s;
+    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window', frameRate: { ideal: 60, max: 60 }, width: { max: 4096 }, height: { max: 4096 }, cursor: 'never' }, audio: false }); }
+    catch (e) { console.warn(e); note('Capture did not start. Press Capture Window again and pick your mirrored phone window. On a Mac the browser may need Screen Recording permission (System Settings → Privacy & Security).'); return; }
+    finally { asking = false; }
+    drop(); stream = s;
+    s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stop(); });
+    meter.srcObject = s; meter.play().catch(() => {});
+    render(); tune();
+    if (tool) tool.start(s, true);
+  }
+  function stop() { drop(); render(); }
+  $('readerStart').addEventListener('click', start);
+  $('readerStop').addEventListener('click', stop);
+  return {
+    // t: { rate, hint, start(stream, isNew), stop() }. Returns the function that disconnects the tool again.
+    connect(t) {
+      tool = t; render(); tune();
+      if (stream) t.start(stream, false);
+      return () => { if (tool === t) { tool = null; render(); tune(); } };
+    },
+    get stream() { return stream; },
+    // what a tool wants back when it is reopened during the same capture
+    get keep() { return keep; },
+  };
+})();
 
 // === shared/format ===
 
@@ -1184,7 +1265,6 @@ async function gridInit(root){
         <li>You always get the highest score your board allows, in the fewest taps. Not every board can reach 14 or more.</li>
         <li>Changing a tile clears the solution, so press <strong>Solve</strong> again.</li>
       </ul>
-      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
     </details>
 
     <div class="layout-grid">
@@ -1323,7 +1403,6 @@ async function sanctumInit(root) {
       <ul>
         <li>Use a different device than the game. The game's board changes if you minimize it.</li>
       </ul>
-      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
     </details>
 
     <section class="layout-sanctum">
@@ -1964,16 +2043,12 @@ function initEngine(){
   const guideHeader = document.getElementById('guideHeader');
   const ctxOv = overlay.getContext('2d', { alpha: true });
 
-  const btnCapture = document.getElementById('btnCapture');
-  const btnStopCapture = document.getElementById('btnStopCapture');
   const btnSetBoard = document.getElementById('btnSetBoard');
   const btnDoneEdit = document.getElementById('btnDoneEdit');
   const btnClearBoard = document.getElementById('btnClearBoard');
   const btnShrinkBoard = document.getElementById('btnShrinkBoard');
   const btnGrowBoard = document.getElementById('btnGrowBoard');
   const quickResizeGroup = document.getElementById('quickResizeGroup');
-  const btnStart = document.getElementById('btnStart');
-  const btnStop = document.getElementById('btnStop');
   const btnResetRounds = document.getElementById('btnResetRounds');
 
   const selDifficulty = document.getElementById('difficulty');
@@ -1988,7 +2063,6 @@ function initEngine(){
   const inpMinSamplesFrac = document.getElementById('inpMinSamplesFrac');
   const btnRestoreDefaults = document.getElementById('btnRestoreDefaults');
 
-  const elFPS = document.getElementById('fps');
   const elPhase = document.getElementById('phase');
   const elRound = document.getElementById('round');
 
@@ -2108,7 +2182,7 @@ function initEngine(){
   }
 
   // State
-  let stream=null, running=false, detectionActive=false, hasBoard=false;
+  let stream=null, running=false, hasBoard=false;
   let boardRect=null; // video-space
   let tileRects=[];
 
@@ -2222,8 +2296,6 @@ function initEngine(){
   let lastGreenTs=0, tealStreakIdx=-1, tealStreakFrames=0;
   let copyErrorLogged=false;
 
-  // FPS
-  let lastFPSTs=0, framesInBucket=0;
 
   // Editor: edit (default), draw (drag-to-draw)
   const editor = {
@@ -2354,10 +2426,7 @@ function initEngine(){
     }
 
     if (e.key === 'Enter'){
-      commitEditorRectToBoard();
-      editor.mode='idle';
-      setOverlayPointer(false);
-      btnDoneEdit.disabled=true;
+      btnDoneEdit.click();
       used=true;
     }
 
@@ -2601,16 +2670,16 @@ function initEngine(){
 
   // Frame processing
   function processFrame(tsNow){
-    if (!hasBoard || !detectionActive) return;
+    if (!hasBoard) return;
     if (!fr.supported) return;
 
     const rect = { x: boardRect.x|0, y: boardRect.y|0, width: boardRect.w|0, height: boardRect.h|0 };
     // A resized/re-shared window can leave the board box partly outside the frame, and the
     // copy then fails every frame. Say so instead of silently detecting nothing.
     if (rect.x + rect.width > video.videoWidth || rect.y + rect.height > video.videoHeight){
-      elPhase.textContent = 'set board again';
+      elPhase.textContent = 'set area again';
       guideHeader.style.display='block';
-      guideHeader.textContent = 'Shared window changed size. Press Set Board again.';
+      guideHeader.textContent = 'Shared window changed size. Press Set Board Area again.';
       return;
     }
     try { fr.copy(video, rect); }
@@ -2715,14 +2784,6 @@ function initEngine(){
     updateStatus();
   }
 
-  // Diagnostics sampling even when detection is not running
-  function sampleDiagnostics(){
-    if (!config.diagnostics || !hasBoard || !fr.supported) return;
-    const rect = { x: boardRect.x|0, y: boardRect.y|0, width: boardRect.w|0, height: boardRect.h|0 };
-    try { fr.copy(video, rect); } catch(_){ return; }
-    classifyTiles(); // fills 'diag'
-  }
-
   // Pointer handlers (edit + draw)
   function onOverlayPointerDown(e){
     e.preventDefault();
@@ -2797,72 +2858,61 @@ function initEngine(){
   window.addEventListener('mouseup',   onWinMouseUp,   { passive:true });
 
   // Loops
-  function uiLoop(){ if (!running) return; drawOverlay(); requestAnimationFrame(uiLoop); }
+  function uiLoop(){ if (!running) return; drawOverlay(); uiId=requestAnimationFrame(uiLoop); }
+  const hasVFC = typeof video.requestVideoFrameCallback==='function';
   function videoLoopVFC(now){
     if (!running) return;
-    if (now-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=now; }
-    framesInBucket++;
-    // processFrame classifies (and so fills the diagnostics) itself; only sample separately when idle
-    if (detectionActive){ processFrame(now); } else { sampleDiagnostics(); }
-    video.requestVideoFrameCallback(videoLoopVFC);
+    processFrame(now);
+    frameId=video.requestVideoFrameCallback(videoLoopVFC);
   }
   function videoLoopRaf(){
     if (!running) return;
-    const tsNow=performance.now();
-    if (tsNow-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=tsNow; }
-    framesInBucket++;
-    if (detectionActive){ processFrame(tsNow); } else { sampleDiagnostics(); }
-    requestAnimationFrame(videoLoopRaf);
+    processFrame(performance.now());
+    frameId=requestAnimationFrame(videoLoopRaf);
   }
+  let uiId=0, frameId=0;
   function startLoops(){
-    lastFPSTs=performance.now(); framesInBucket=0;
-    requestAnimationFrame(uiLoop);
-    if (typeof video.requestVideoFrameCallback==='function'){ video.requestVideoFrameCallback(videoLoopVFC); }
-    else { requestAnimationFrame(videoLoopRaf); }
+    uiId=requestAnimationFrame(uiLoop);
+    frameId = hasVFC ? video.requestVideoFrameCallback(videoLoopVFC) : requestAnimationFrame(videoLoopRaf);
+  }
+  function stopLoops(){
+    running=false; cancelAnimationFrame(uiId);
+    if (hasVFC) video.cancelVideoFrameCallback(frameId); else cancelAnimationFrame(frameId);
   }
 
   // Capture
-  async function startCapture(){
-    try{
-      const streamLocal = await navigator.mediaDevices.getDisplayMedia({
-        video:{ displaySurface:'window', frameRate:{ideal:60,max:60}, cursor:'never' }, audio:false
-      });
-      video.srcObject = streamLocal;
-      const track = streamLocal.getVideoTracks()[0];
-      try{ await track.applyConstraints({ frameRate:{ideal:60,max:60} }); }catch(_){}
-      try{ if ('contentHint' in track) track.contentHint='motion'; }catch(_){}
-      track.addEventListener('ended', stopCapture);
-      stream = streamLocal;
-      btnCapture.disabled=true; btnStopCapture.disabled=false;
-      btnSetBoard.disabled=false;
-      running=true; startLoops();
-    }catch(e){
-      console.error(e);
-      alert('Screen/window capture was not granted.');
-    }
+  function startReading(s){
+    stream=s; video.srcObject=s; btnSetBoard.disabled=false;
+    running=true; startLoops();
   }
-  function stopCapture(){
-    if (stream){ stream.getTracks().forEach(t=>t.stop()); }
-    stream=null; video.srcObject=null; running=false;
-    btnCapture.disabled=false; btnStopCapture.disabled=true;
+  function stopReading(){
+    stopLoops(); stream=null; video.srcObject=null;
     btnSetBoard.disabled=true;
-    resetDetectionState({clearBoard:true});
+    clearBoard();
     drawOverlay();
+  }
+  function keepBoard(){ Reader.keep.zen = boardRect && { rect:{...boardRect}, vw:video.videoWidth, vh:video.videoHeight, difficulty }; }
+  function restoreBoard(){
+    const k=Reader.keep.zen;
+    if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
+    difficulty=selDifficulty.value=k.difficulty; updateGridFromDifficulty();
+    boardRect={...k.rect}; tileRects=buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h); hasBoard=true;
+    btnClearBoard.disabled=false; btnResetRounds.disabled=false;
+    resetRounds();
+    updateOverlayBox();
   }
 
   // Detection state
-  function resetDetectionState({clearBoard=true}={}){
-    detectionActive=false; btnStart.disabled=!hasBoard; btnStop.disabled=true; btnResetRounds.disabled=true;
+  function clearBoard(){
+    btnResetRounds.disabled=true;
     phase='idle'; roundIndex=0; revealSeq=[]; inputSeq=[]; revealLenExpected=0;
     lastTealTs=0; inputStartTs=0; rearmTs=0;
     lastGreenTs=0; tealStreakIdx=-1; tealStreakFrames=0;
     guideHeader.style.display='none'; guideHeader.textContent='';
-    if (clearBoard){
-      boardRect=null; tileRects=[]; hasBoard=false;
-      btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
-      Object.assign(editor,{mode:'idle',rect:null,activeHandle:null});
-      setOverlayPointer(false);
-    }
+    boardRect=null; tileRects=[]; hasBoard=false;
+    btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
+    Object.assign(editor,{mode:'idle',rect:null,activeHandle:null});
+    setOverlayPointer(false);
     updateStatus();
   }
   function resetRounds(){
@@ -2877,17 +2927,18 @@ function initEngine(){
       alert('Video not ready yet. Start capture and wait a moment, then try again.');
       return;
     }
+    if (!fr.supported) alert('Reading the board needs a browser with VideoFrame support, such as Chrome, Edge or Brave.');
     const vw=overlay.width, vh=overlay.height, sx=(video.videoWidth||1)/vw, sy=(video.videoHeight||1)/vh;
     const r=editor.rect;
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
     tileRects = buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h);
     hasBoard=true;
-    btnClearBoard.disabled=false; btnStart.disabled=false; btnResetRounds.disabled=false;
+    btnClearBoard.disabled=false; btnResetRounds.disabled=false;
+    resetRounds();
+    keepBoard();
   }
 
   // Controls
-  btnCapture.addEventListener('click', startCapture);
-  btnStopCapture.addEventListener('click', stopCapture);
 
   btnSetBoard.addEventListener('click', ()=>{
     if (!video.srcObject){ alert('Start capture first.'); return; }
@@ -2925,7 +2976,7 @@ function initEngine(){
     }
   });
 
-  btnClearBoard.addEventListener('click', ()=>{ resetDetectionState({clearBoard:true}); drawOverlay(); });
+  btnClearBoard.addEventListener('click', ()=>{ clearBoard(); keepBoard(); drawOverlay(); });
 
   function quickResizeBoard(delta) {
     if (!editor.rect) return;
@@ -2940,15 +2991,6 @@ function initEngine(){
   btnShrinkBoard.addEventListener('click', ()=> quickResizeBoard(-10));
   btnGrowBoard.addEventListener('click',   ()=> quickResizeBoard(+10));
 
-  btnStart.addEventListener('click', ()=>{
-    if (!stream){ alert('Start capture first.'); return; }
-    if (!hasBoard){ alert('Set the board first.'); return; }
-    if (!fr.supported){ alert('New engine requires VideoFrame support (Chromium/WebCodecs).'); return; }
-    detectionActive=true; phase='armed';
-    btnStart.disabled=true; btnStop.disabled=false; btnResetRounds.disabled=false;
-    updateStatus();
-  });
-  btnStop.addEventListener('click', ()=>{ detectionActive=false; phase='idle'; btnStart.disabled=false; btnStop.disabled=true; updateStatus(); });
   btnResetRounds.addEventListener('click', ()=>{ resetRounds(); });
 
   selDifficulty.addEventListener('change', ()=>{
@@ -2956,7 +2998,8 @@ function initEngine(){
     updateGridFromDifficulty();
     if (hasBoard){
       tileRects = buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h);
-      resetDetectionState({clearBoard:false});
+      resetRounds();
+      keepBoard();
     }
     drawOverlay();
   });
@@ -2964,7 +3007,7 @@ function initEngine(){
   // Init
   updateGridFromDifficulty();
   syncAdvancedUI();
-  resetDetectionState({clearBoard:true});
+  clearBoard();
 
   // Sizing hooks
   const onResize = ()=>{ updateOverlayBox(); if (editor.mode !== 'idle') drawOverlay(); };
@@ -2974,13 +3017,14 @@ function initEngine(){
   let ro = null;
   try { ro = new ResizeObserver(onResize); ro.observe(previewWrap); } catch {}
 
-  // Start UI loop after capture begins
+  video.addEventListener('loadedmetadata', restoreBoard);
+  const disconnect = Reader.connect({ rate:60, hint:'motion', start:startReading, stop:stopReading });
 
   return {
     // Called when leaving the Zen tab: the capture and loops would otherwise keep running.
     destroy(){
-      if (stream){ stream.getTracks().forEach(t=>t.stop()); }
-      stream=null; running=false; detectionActive=false;
+      disconnect(); stopLoops();
+      stream=null; video.srcObject=null;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('mousemove', onWinMouseMove);
@@ -3000,9 +3044,9 @@ async function zenInit(root) {
     <details class="card sec-fold how-to" data-how="zen"${howOpen('zen')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> and choose that window.</li>
-        <li>Choose your difficulty, press <strong>Set Board</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
-        <li>Press <strong>Start Detection</strong>, then press Train on your phone.</li>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
+        <li>Choose your difficulty, press <strong>Set Board Area</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
+        <li>Press Train on your phone.</li>
         <li>Follow the Preview: <strong>tap the green tile now. Magenta is the next one.</strong></li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -3015,41 +3059,34 @@ async function zenInit(root) {
         <li><strong>iPhone to Windows not working?</strong> Try <a href="https://harpagia-app.vercel.app/" target="_blank" rel="noopener noreferrer">harpagia-app.vercel.app</a> instead.</li>
         <li><strong>Discord or another compressed stream:</strong> open <strong>Advanced Settings</strong> and press <strong>Aggressive Preset</strong>.</li>
         <li><strong>Picks up tiles that didn't light up:</strong> lower the teal or green tolerance, one at a time.</li>
+        <li><strong>Follows the wrong pattern:</strong> press <strong>Reset Rounds</strong> before you press Train.</li>
         <li><strong>Misses tiles:</strong> raise the teal or green tolerance, one at a time.</li>
         <li><strong>Laggy stream:</strong> lower the min samples fraction.</li>
         <li><strong>Still stuck:</strong> try Chrome or Brave. Google Meet hasn't worked so far, and Zoom is untested.</li>
       </ul>
-      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it. Huge thanks to <strong>phoenixillusion</strong>!</p>
+      <p class="how-note">Huge thanks to <strong>phoenixillusion</strong>!</p>
     </details>
 
     <details class="card sec-fold scan-panel" id="zenControls" open>
       <summary>
-        <span class="panel-title">Screen Reading Controls</span>
+        <span class="panel-title">Additional SR Controls</span>
         <span class="ss-row ss-tight scan-badges" id="status">
-          <span class="badge scan-live">FPS: <span id="fps">0</span></span>
           <span class="badge scan-live">Phase: <span id="phase">idle</span></span>
           <span class="badge scan-live">Round: <span id="round">1</span></span>
-          <span class="badge scan-live is-live">Live</span>
           <span class="badge scan-idle">No screen yet</span>
         </span>
       </summary>
-      <div class="ss-row">
-        <button class="btn btn-primary scan-swap scan-capture" id="btnCapture" type="button">Capture Window</button>
-        <button class="btn btn-ghost scan-swap" id="btnStopCapture" type="button" disabled>Stop Capture</button>
-        <button class="btn btn-primary scan-start" id="btnStart" type="button" disabled>Start Detection</button>
-        <button class="btn btn-ghost scan-swap" id="btnStop" type="button" disabled>Stop Detection</button>
-        <button class="btn btn-ghost scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
-      </div>
-      <div class="ss-row ss-tight" style="margin-top:10px">
+      <div class="ss-row ss-tight">
         <select id="difficulty" class="select-zen ss-select" aria-label="Difficulty">
           <option value="easy">Easy (4×4)</option>
           <option value="medium">Medium (5×5)</option>
           <option value="hard">Hard (6×6)</option>
           <option value="expert" selected>Expert (6×6)</option>
         </select>
-        <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board</button>
+        <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board Area</button>
         <button class="btn btn-primary ss-sm scan-swap" id="btnDoneEdit" type="button" disabled>Done</button>
-        <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board Area</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
       </div>
       <div class="ss-note scan-resize" id="quickResizeGroup" style="display:none">
         <span>Drag the box around the tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
@@ -3094,7 +3131,7 @@ async function zenInit(root) {
     <section class="card zen-preview-card">
       <div class="sec-head"><div class="panel-title">Preview</div></div>
       <div class="ss-stage">
-        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and fit the box to the tiles.</div>
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board Area and fit the box to the tiles.</div>
         <div class="preview-zen" id="previewWrap">
           <div id="guideHeader" class="guideHeader" style="display:none">Step 1 / 1</div>
           <video id="video" autoplay playsinline muted></video>
@@ -3226,13 +3263,11 @@ function initSchoolRecEngine(){
   const guideHeader = $('srGuideHeader');
   const ctxOv = overlay.getContext('2d', { alpha:true });
 
-  const btnCapture=$('srBtnCapture'), btnStopCapture=$('srBtnStopCapture');
   const btnSetBoard=$('srBtnSetBoard'), btnDoneEdit=$('srBtnDoneEdit'), btnClearBoard=$('srBtnClearBoard');
   const btnShrinkBoard=$('srBtnShrinkBoard'), btnGrowBoard=$('srBtnGrowBoard'), quickResizeGroup=$('srQuickResizeGroup');
-  const btnStart=$('srBtnStart'), btnStop=$('srBtnStop');
   const selMatchMode=$('srSelMatchMode'), inpTol=$('srInpTol'), inpVote=$('srInpVote'), inpStable=$('srInpStable');
   const chkDiagnostics=$('srChkDiagnostics'), btnRestoreDefaults=$('srBtnRestoreDefaults');
-  const elFPS=$('srFps'), elRead=$('srRead'), elScore=$('srScore');
+  const elRead=$('srRead'), elScore=$('srScore');
   const resultsShell=$('srResultsShell');
 
   overlay.style.touchAction='none';
@@ -3257,7 +3292,7 @@ function initSchoolRecEngine(){
   btnRestoreDefaults.addEventListener('click', (e)=>{ e.preventDefault(); Object.assign(config, JSON.parse(JSON.stringify(SCHOOL_REC_DEFAULTS))); syncAdvancedUI(); invalidateRead(); });
 
   // State
-  let stream=null, running=false, detectionActive=false, hasBoard=false;
+  let stream=null, running=false, hasBoard=false;
   let boardRect=null;              // video-space
   let lastRead=null;               // latest raw read (for diagnostics)
   let candKey=null, candCount=0;   // stability tracking
@@ -3294,7 +3329,6 @@ function initSchoolRecEngine(){
     lastRead = schoolReadBoard(frame.px, frame.w, frame.h, config);
     const unknown = lastRead.tiles.filter(t=>t.value===null).length;
     elRead.textContent = unknown ? `${unknown} unclear` : 'OK';
-    if (!detectionActive) return;
     if (unknown){ invalidateRead(); return; }
     const key = lastRead.values.flat().join(',');
     if (key===candKey) candCount++; else { candKey=key; candCount=1; }
@@ -3306,12 +3340,11 @@ function initSchoolRecEngine(){
     }
   }
 
-  // [Screen Reading Controls label, Optimal Solution label, what to do next]
+  // [Additional SR Controls label, Optimal Solution label, what to do next]
   function currentStep(){
     if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
     if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
-    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board and drag a box around the 4×4 tiles.'];
-    if (!detectionActive) return ['Ready to detect', plan ? 'Detection stopped' : 'Detection not started', 'Press Start Detection to read the board.'];
+    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board Area and drag a box around the 4×4 tiles.'];
     return ['Detecting', plan ? 'Live' : 'Reading board…', 'Waiting for a clear read of the board…'];
   }
   function renderResults(){
@@ -3440,7 +3473,7 @@ function initSchoolRecEngine(){
         ctxOv.restore();
       }
     }
-    if (!detectionActive){ guideHeader.style.display='none'; return; }
+    if (!hasBoard){ guideHeader.style.display='none'; return; }
     guideHeader.style.display='block';
     if (!plan){ guideHeader.textContent='Reading board…'; return; }
     guideHeader.textContent = plan.bestTaps ? `${plan.bestTaps} taps → score ${plan.bestSum}` : `Solved, score ${plan.bestSum}. Train for a new board`;
@@ -3524,12 +3557,13 @@ function initSchoolRecEngine(){
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
     hasBoard=true;
     board=null; boardKey=null; plan=null; invalidateRead(); renderResults();
-    btnClearBoard.disabled=false; btnStart.disabled=detectionActive; btnStop.disabled=!detectionActive;
+    btnClearBoard.disabled=false;
     return true;
   }
   function finishEdit(){
     if (editor.mode!=='edit' || !editor.rect) return;
     if (!commitEditorRectToBoard()) return;
+    keepBoard();
     editor.mode='idle'; setOverlayPointer(false);
     btnDoneEdit.disabled=true; quickResizeGroup.style.display='none';
     renderResults();
@@ -3607,60 +3641,53 @@ function initSchoolRecEngine(){
   // ---- loops
   let rafUi=0, rafVid=0;
   function uiLoop(){ if (!running) return; drawOverlay(); rafUi=requestAnimationFrame(uiLoop); }
-  let lastFPSTs=0, framesInBucket=0;
   function tick(now){
-    if (now-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=now; }
-    framesInBucket++;
     processFrame(now);
   }
-  function videoLoopVFC(now){ if (!running) return; tick(now); video.requestVideoFrameCallback(videoLoopVFC); }
+  const hasVFC = typeof video.requestVideoFrameCallback==='function';
+  function videoLoopVFC(now){ if (!running) return; tick(now); rafVid=video.requestVideoFrameCallback(videoLoopVFC); }
   function videoLoopRaf(){ if (!running) return; tick(performance.now()); rafVid=requestAnimationFrame(videoLoopRaf); }
   function startLoops(){
-    lastFPSTs=performance.now(); framesInBucket=0;
     rafUi=requestAnimationFrame(uiLoop);
-    if (typeof video.requestVideoFrameCallback==='function') video.requestVideoFrameCallback(videoLoopVFC);
-    else rafVid=requestAnimationFrame(videoLoopRaf);
+    rafVid = hasVFC ? video.requestVideoFrameCallback(videoLoopVFC) : requestAnimationFrame(videoLoopRaf);
+  }
+  function stopLoops(){
+    running=false; cancelAnimationFrame(rafUi);
+    if (hasVFC) video.cancelVideoFrameCallback(rafVid); else cancelAnimationFrame(rafVid);
   }
 
   // ---- capture
-  async function startCapture(){
-    try {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video:{ displaySurface:'window', frameRate:{ideal:30,max:60}, cursor:'never' }, audio:false });
-      video.srcObject=s; stream=s;
-      const track=s.getVideoTracks()[0];
-      track.addEventListener('ended', stopCapture);
-      try { if ('contentHint' in track) track.contentHint='detail'; } catch(_){}
-      btnCapture.disabled=true; btnStopCapture.disabled=false; btnSetBoard.disabled=false;
-      running=true; startLoops();
-      renderResults();
-    } catch(e){
-      console.error(e);
-      alert('Screen/window capture was not granted.');
-    }
+  function startReading(s){
+    stream=s; video.srcObject=s; btnSetBoard.disabled=false;
+    running=true; startLoops();
+    renderResults();
   }
-  function stopCapture(){
-    if (stream) stream.getTracks().forEach(t=>t.stop());
-    stream=null; video.srcObject=null; running=false;
-    cancelAnimationFrame(rafUi); cancelAnimationFrame(rafVid);
-    btnCapture.disabled=false; btnStopCapture.disabled=true; btnSetBoard.disabled=true;
+  function stopReading(){
+    stopLoops(); stream=null; video.srcObject=null;
+    btnSetBoard.disabled=true;
     clearBoard();
     drawOverlay();
   }
+  function keepBoard(){ Reader.keep.school = boardRect && { rect:{...boardRect}, vw:video.videoWidth, vh:video.videoHeight }; }
+  function restoreBoard(){
+    const k=Reader.keep.school;
+    if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
+    boardRect={...k.rect}; hasBoard=true;
+    btnClearBoard.disabled=false;
+    updateOverlayBox(); renderResults();
+  }
   function clearBoard(){
-    detectionActive=false; hasBoard=false; boardRect=null; lastRead=null;
+    hasBoard=false; boardRect=null; lastRead=null;
     board=null; boardKey=null; plan=null; invalidateRead();
     Object.assign(editor, { mode:'idle', rect:null, activeHandle:null });
     setOverlayPointer(false);
     btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
-    btnStart.disabled=true; btnStop.disabled=true;
     guideHeader.style.display='none';
     elRead.textContent='-';
     renderResults();
   }
 
   // ---- controls
-  btnCapture.addEventListener('click', startCapture);
-  btnStopCapture.addEventListener('click', stopCapture);
   btnSetBoard.addEventListener('click', ()=>{
     if (!video.srcObject){ alert('Start capture first.'); return; }
     editor.mode='edit';
@@ -3680,20 +3707,9 @@ function initSchoolRecEngine(){
     drawOverlay();
   });
   btnDoneEdit.addEventListener('click', finishEdit);
-  btnClearBoard.addEventListener('click', ()=>{ clearBoard(); drawOverlay(); });
+  btnClearBoard.addEventListener('click', ()=>{ clearBoard(); keepBoard(); drawOverlay(); });
   btnShrinkBoard.addEventListener('click', ()=>{ if (editor.rect){ nudge(0,0,-10); drawOverlay(); } });
   btnGrowBoard.addEventListener('click', ()=>{ if (editor.rect){ nudge(0,0,10); drawOverlay(); } });
-  btnStart.addEventListener('click', ()=>{
-    if (!stream){ alert('Start capture first.'); return; }
-    if (!hasBoard){ alert('Set the board first.'); return; }
-    detectionActive=true; board=null; boardKey=null; plan=null; invalidateRead();
-    btnStart.disabled=true; btnStop.disabled=false; renderResults();
-  });
-  btnStop.addEventListener('click', ()=>{
-    detectionActive=false; btnStart.disabled=!hasBoard; btnStop.disabled=true;
-    guideHeader.style.display='none';
-    renderResults();
-  });
 
   // ---- sizing hooks
   const onResize=()=>{ updateOverlayBox(); if (editor.mode!=='idle') drawOverlay(); };
@@ -3703,12 +3719,13 @@ function initSchoolRecEngine(){
 
   syncAdvancedUI();
   clearBoard();
+  video.addEventListener('loadedmetadata', restoreBoard);
+  const disconnect = Reader.connect({ rate:30, hint:'detail', start:startReading, stop:stopReading });
 
   return {
     destroy(){
-      if (stream) stream.getTracks().forEach(t=>t.stop());
-      stream=null; running=false;
-      cancelAnimationFrame(rafUi); cancelAnimationFrame(rafVid);
+      disconnect(); stopLoops();
+      stream=null; video.srcObject=null;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
       try { ro && ro.disconnect(); } catch(_){}
@@ -3726,9 +3743,8 @@ async function schoolRecInit(root){
     <details class="card sec-fold how-to" data-how="school-rec"${howOpen('school-rec')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> and choose that window.</li>
-        <li>Press <strong>Set Board</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
-        <li>Press <strong>Start Detection</strong>.</li>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
+        <li>Press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -3741,30 +3757,21 @@ async function schoolRecInit(root){
         <li><strong>Colors look off (HDR or heavy compression):</strong> change the match mode to Hue.</li>
         <li><strong>Still stuck:</strong> try Chrome, Edge or Brave.</li>
       </ul>
-      <p class="how-note">Fan-made tool. Please don't contact souptheduck about it.</p>
     </details>
 
     <details class="card sec-fold scan-panel" open>
       <summary>
-        <span class="panel-title">Screen Reading Controls</span>
+        <span class="panel-title">Additional SR Controls</span>
         <span class="ss-row ss-tight scan-badges">
-          <span class="badge scan-live">FPS: <span id="srFps">0</span></span>
           <span class="badge scan-live">Read: <span id="srRead">-</span></span>
           <span class="badge scan-live">Score: <span id="srScore">-</span></span>
           <span class="badge" id="srScanState"></span>
-          <span class="badge scan-live is-live">Live</span>
         </span>
       </summary>
-      <div class="ss-row">
-        <button class="btn btn-primary scan-swap scan-capture" id="srBtnCapture" type="button">Capture Window</button>
-        <button class="btn btn-ghost scan-swap" id="srBtnStopCapture" type="button" disabled>Stop Capture</button>
-        <button class="btn btn-primary scan-start" id="srBtnStart" type="button" disabled>Start Detection</button>
-        <button class="btn btn-ghost scan-swap" id="srBtnStop" type="button" disabled>Stop Detection</button>
-      </div>
-      <div class="ss-row ss-tight" style="margin-top:10px">
-        <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board</button>
+      <div class="ss-row ss-tight">
+        <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board Area</button>
         <button class="btn btn-primary ss-sm scan-swap" id="srBtnDoneEdit" type="button" disabled>Done</button>
-        <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board Area</button>
       </div>
       <div class="ss-note scan-resize" id="srQuickResizeGroup" style="display:none">
         <span>Drag the box around the 4×4 tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
@@ -3796,7 +3803,7 @@ async function schoolRecInit(root){
         </div>
       </details>
       <div class="ss-stage">
-        <div class="ss-empty">Capture your mirrored phone window, then press Set Board and drag a box around the 4×4 tiles.</div>
+        <div class="ss-empty">Capture your mirrored phone window, then press Set Board Area and drag a box around the 4×4 tiles.</div>
         <div class="preview-zen" id="srPreviewWrap">
           <div id="srGuideHeader" class="guideHeader" style="display:none"></div>
           <video id="srVideo" autoplay playsinline muted></video>
@@ -4485,10 +4492,8 @@ let soulsApp = null;
 
 // the screen reader and scanned items, shared by Soulstone Builds and Salvage
 const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open>
-      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
+      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
-        <button class="btn btn-primary" id="ssCapture" type="button">Capture Window</button>
-        <button class="btn btn-ghost" id="ssStop" type="button" hidden>Stop Capture</button>
         <button class="btn btn-primary" id="ssAddScreen" type="button" hidden>Add This Screen</button>
         <button class="btn btn-ghost" id="ssOpen" type="button">Open Screenshots</button>
         <input type="file" id="ssFile" accept="image/*" multiple hidden>
@@ -4528,7 +4533,7 @@ async function soulsInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>Open the <strong>Gear</strong> screen in the game.</li>
-        <li>Add each inventory page. Use <strong>Open Screenshots</strong>, paste or drop them in, or press <strong>Capture Window</strong> and then <strong>Add This Screen</strong> on each page. Your equipped items are read from the same screen.</li>
+        <li>Add each inventory page. Use <strong>Open Screenshots</strong>, paste or drop them in, or press <strong>Capture Window</strong> under the tabs and then <strong>Add This Screen</strong> on each page. Your equipped items are read from the same screen.</li>
         <li>Under <strong>Build Settings</strong>, pick your affixes in priority order.</li>
         <li>See your <strong>Best Builds</strong>. They're ranked by your first affix's level, then the second and so on, then the weakest curse, then your preferred stat.</li>
       </ol>
@@ -4608,7 +4613,7 @@ async function salvageInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>Open the <strong>Gear</strong> screen in the game.</li>
-        <li>Add every inventory page. Use <strong>Open Screenshots</strong>, paste or drop them in, or press <strong>Capture Window</strong> and then <strong>Add This Screen</strong> on each page. Pages you added in <strong>Soulstone Builds</strong> are already here.</li>
+        <li>Add every inventory page. Use <strong>Open Screenshots</strong>, paste or drop them in, or press <strong>Capture Window</strong> under the tabs and then <strong>Add This Screen</strong> on each page. Pages you added in <strong>Soulstone Builds</strong> are already here.</li>
         <li>To see each glyph's row and slot, press <strong>Set Inventory Area</strong> before adding pages and drag a box around all 24 slots.</li>
         <li>Under <strong>Glyphs to Salvage</strong>, choose <strong>Outclassed</strong> or <strong>Unwanted</strong>.</li>
         <li>Check each glyph in the game before you salvage it. Then rescan your pages, because the remaining items may have moved.</li>
@@ -5191,21 +5196,10 @@ async function createSoulsApp(root, salvage = false) {
     return { cv, res: readScreen(cv) };
   }
   let lastPrint = null, addedPrints = new Set();
-  async function startCapture() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('<strong>Screen capture is not available in this browser.</strong> Use Open Screenshots or paste a screenshot instead.'); return; }
-    note('');
-    let s;
-    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 4096 }, height: { max: 4096 } }, audio: false }); }
-    catch { note('<strong>Capture did not start.</strong> Press Capture Window again and pick your mirrored phone window. On a Mac the browser may need Screen Recording permission (System Settings → Privacy &amp; Security).'); return; }
-    if (!alive) { s.getTracks().forEach(t => t.stop()); return; }
-    stopCapture();
-    stream = s; video.srcObject = s;
-    const tr = s.getVideoTracks()[0];
-    try { if ('contentHint' in tr) tr.contentHint = 'detail'; } catch {}
-    tr.addEventListener('ended', () => stopCapture());
-    try { await video.play(); } catch {}
-    $('ssStop').hidden = false; $('ssAddScreen').hidden = false; $('ssAutoWrap').hidden = false;
-    $('ssCapture').textContent = 'Change Window';
+  function startReading(s) {
+    note(''); stream = s; video.srcObject = s; video.play().catch(() => {});
+    $('ssAddScreen').hidden = $('ssAutoWrap').hidden = false;
+    $('ssAuto').checked = !!Reader.keep.autoAdd;
     showSource($('ssSrc'), 'Live');
     if (!rafId) rafId = requestAnimationFrame(liveLoop);
     autoTimer = setInterval(() => {
@@ -5227,11 +5221,11 @@ async function createSoulsApp(root, salvage = false) {
       addRead(res, rescanId ? 'Rescanned automatically' : 'Added automatically', cv);
     }, 700);
   }
-  function stopCapture() {
-    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-    clearInterval(autoTimer); autoTimer = 0; liveRead = null;
+  function stopReading() {
+    stream = null; clearInterval(autoTimer); autoTimer = 0; liveRead = null;
     video.srcObject = null;
-    const st = $('ssStop'); if (st) { st.hidden = true; $('ssAddScreen').hidden = true; $('ssAutoWrap').hidden = true; $('ssCapture').textContent = 'Capture Window'; if ($('ssSrc').textContent === 'Live') showSource($('ssSrc'), shown ? 'Last frame' : 'No screen yet'); }
+    $('ssAddScreen').hidden = $('ssAutoWrap').hidden = true;
+    if ($('ssSrc').textContent === 'Live') showSource($('ssSrc'), shown ? 'Last frame' : 'No screen yet');
   }
 
   // ---------- items UI ----------
@@ -5527,8 +5521,7 @@ async function createSoulsApp(root, salvage = false) {
   }
 
   // ---------- events ----------
-  on($('ssCapture'), 'click', startCapture);
-  on($('ssStop'), 'click', stopCapture);
+  on($('ssAuto'), 'change', () => { Reader.keep.autoAdd = $('ssAuto').checked; });
   on($('ssAddScreen'), 'click', () => { const g = grabFrame(); if (!g) return; showCanvas(g.cv, g.res.tiles); addRead(g.res, rescanId ? 'Rescanned this screen' : 'Added this screen', g.cv); });
   on($('ssOpen'), 'click', () => $('ssFile').click());
   on($('ssFile'), 'change', async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; for (const f of fs) await addImageBlob(f, `Read ${f.name}`); });
@@ -5660,10 +5653,11 @@ async function createSoulsApp(root, salvage = false) {
 
   try { $('ssZoom').checked = !!localStorage.getItem(SS_KEY + '-zoom'); } catch {}
   renderSettings(); renderItems(); renderAreas(); scheduleBuilds();
+  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: stopReading });
 
   return {
     destroy() {
-      alive = false; stopCapture();
+      alive = false; disconnect(); stream = null; clearInterval(autoTimer); video.srcObject = null;
       if (rafId) cancelAnimationFrame(rafId); rafId = 0;
       clearTimeout(buildTimer);
       cleanups.forEach(fn => { try { fn(); } catch {} });
@@ -6026,7 +6020,7 @@ async function advisorInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>In the game, open the <strong>Enchantress</strong> and choose <strong>Soulstones</strong>.</li>
-        <li>Press <strong>Capture Window</strong> and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Current Soulstone</strong>.</li>
+        <li>Press <strong>Capture Window</strong> under the tabs and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Current Soulstone</strong>.</li>
         <li>Under <strong>Enchanting Preferences</strong>, choose your target: <strong>9/6/3, then 6/6/6</strong> or <strong>6/6/6 only</strong>.</li>
         <li>Optional: with the 9/6/3 target, set affix priorities. Pick <strong>9</strong>, <strong>6</strong> or <strong>3</strong> for the affixes you care about and leave the rest on <strong>Any</strong>.</li>
         <li>Enchant the line shown under <strong>Current Soulstone</strong>. The advice updates after every roll.</li>
@@ -6047,10 +6041,9 @@ async function advisorInit(root) {
     </details>
 
     <details class="card sec-fold" open>
-      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
+      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
       <div class="ss-row">
-        <button class="btn btn-primary" id="adCapture" type="button">Capture Window</button>
-        <button class="btn btn-ghost" id="adStop" type="button" hidden>Stop Capture</button>
+        <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
         <button class="btn btn-ghost" id="adOpen" type="button">Open Screenshot</button>
         <input type="file" id="adFile" accept="image/*" hidden>
       </div>
@@ -6302,33 +6295,22 @@ function createAdvisorApp() {
     changed();
   }
   const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
-  function stop() {
-    if (stream) stream.getTracks().forEach((t) => t.stop());
+  function pause(label) {
     stream = null; clearInterval(timer); video.srcObject = null;
-    $('adStop').hidden = true; $('adCapture').textContent = 'Capture Window'; showSource($('adSrc'), 'No screen yet');
+    $('adLive').hidden = !Reader.stream; showSource($('adSrc'), label);
   }
-  async function capture() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Open or paste a screenshot instead.'); return; }
-    let s;
-    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 4096 }, height: { max: 4096 } }, audio: false }); }
-    catch { if (alive) note('Capture did not start. Press Capture Window again and pick your mirrored phone window. On a Mac the browser may need Screen Recording permission (System Settings → Privacy & Security).'); return; }
-    if (!alive) { s.getTracks().forEach((t) => t.stop()); return; }
-    stop(); note(''); stream = s; video.srcObject = s; lastSig = heldSig = null;
-    const track = s.getVideoTracks()[0]; if ('contentHint' in track) track.contentHint = 'detail';
-    track.addEventListener('ended', () => { if (stream === s) stop(); });
-    try { await video.play(); } catch {}
-    if (stream !== s) return;
-    $('adStop').hidden = false; $('adCapture').textContent = 'Change Window'; showSource($('adSrc'), 'Live');
+  function startReading(s, isNew) {
+    pause('Live'); $('adLive').hidden = true; note(''); stream = s; video.srcObject = s; video.play().catch(() => {});
+    lastSig = null; heldSig = isNew ? null : Reader.keep.advisorHeld || null; seenSig = heldSig;
     timer = setInterval(() => { if (video.videoWidth) take(grab(video, video.videoWidth, video.videoHeight), true); }, 350);
   }
   async function picture(blob) {
     if (!blob) return;
     let bmp; try { bmp = await createImageBitmap(blob); } catch { note('That file could not be opened as an image. Try a PNG or JPEG screenshot.'); return; }
     if (!alive) return;
-    stop(); showSource($('adSrc'), 'Screenshot'); heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
+    pause('Screenshot'); heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
   }
-  on($('adCapture'), 'click', capture);
-  on($('adStop'), 'click', stop);
+  on($('adLive'), 'click', () => { if (Reader.stream) startReading(Reader.stream, true); });
   on($('adOpen'), 'click', () => $('adFile').click());
   on($('adFile'), 'change', (e) => { picture(e.target.files[0]); e.target.value = ''; });
   on(window, 'paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); picture(f); } });
@@ -6338,8 +6320,9 @@ function createAdvisorApp() {
   on(stage, 'drop', (e) => { e.preventDefault(); stage.classList.remove('ss-drop'); picture([...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))); });
 
   renderLines(); ask();
+  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => pause($('adSrc').textContent === 'Screenshot' ? 'Screenshot' : 'No screen yet') });
   return {
-    destroy() { alive = false; stop(); worker.terminate(); URL.revokeObjectURL(url); cleanups.forEach((fn) => fn()); },
+    destroy() { alive = false; Reader.keep.advisorHeld = heldSig; disconnect(); pause(''); worker.terminate(); URL.revokeObjectURL(url); cleanups.forEach((fn) => fn()); },
     test: { take, picture, state: () => ({ ...copy(A), goal, unclear }), advice },
   };
 }
