@@ -1543,8 +1543,7 @@ async function sanctumInit(root) {
       </ol>
       <div class="sub-title">Without a Capture</div>
       <ul>
-        <li><strong>Screenshot:</strong> open, paste or drop one under <strong>Additional SR Controls</strong>.</li>
-        <li><strong>By hand:</strong> under <strong>Manual Guess Entry</strong>, choose your <strong>Difficulty</strong> and enter your guess with the keypad, or press <strong>Use this guess</strong>. Set <strong>Right</strong> to the number of digits in the correct position, then press <strong>Confirm</strong>. Digits never repeat.</li>
+        <li>Under <strong>Manual Guess Entry</strong>, choose your <strong>Difficulty</strong> and enter your guess with the keypad, or press <strong>Use this guess</strong>. Set <strong>Right</strong> to the number of digits in the correct position, then press <strong>Confirm</strong>. Digits never repeat.</li>
       </ul>
       <div class="sub-title">Tips</div>
       <ul>
@@ -1552,21 +1551,6 @@ async function sanctumInit(root) {
         <li><strong>Reset Session</strong> clears the history. The page starts reading again when the game's screen changes.</li>
         <li>Use a different device than the game. The game's board changes if you minimize it.</li>
       </ul>
-    </details>
-
-    <details class="card sec-fold" open>
-      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="saSrc">No screen yet</span></summary>
-      <div class="ss-row">
-        <button class="btn btn-primary" id="saLive" type="button" hidden>Read Live Screen</button>
-        <button class="btn btn-ghost shot-open" id="saOpen" type="button">Open Screenshot</button>
-        <input type="file" id="saFile" accept="image/*" hidden>
-      </div>
-      <div class="ss-note" id="saNote" role="status" hidden></div>
-      <div class="ss-stage" id="saStage">
-        <canvas id="saView" hidden aria-label="Screen preview" style="max-height:320px"></canvas>
-        <div class="ss-empty" id="saEmpty">Paste or drop a screenshot of the Sanctum screen here, or capture your mirrored phone window.</div>
-        <video id="saVideo" muted playsinline autoplay></video>
-      </div>
     </details>
 
     <details class="card sec-fold" data-how="sanctum-entry"${howOpen('sanctum-entry')}>
@@ -1608,7 +1592,9 @@ async function sanctumInit(root) {
     <section class="layout-sanctum">
       <section class="card results-s">
         <div class="sec-head"><div class="panel-title">Results</div></div>
+        <div class="ss-note" id="saNote" role="status" hidden></div>
         <div id="sResultsShell"></div>
+        <video id="saVideo" muted playsinline autoplay aria-hidden="true" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none"></video>
       </section>
 
       <section class="card history-s">
@@ -1677,24 +1663,22 @@ function sanctumDestroy() {
 /* ===== Reading the game's screen ===== */
 
 function createSanctumReader() {
-  const $ = (id) => document.getElementById(id), cleanups = [];
-  let stream = null, timer = 0, alive = true, lastSig = null, seenSig = null, heldSig = null, steady = 0;
-  const on = (el, type, fn) => { el.addEventListener(type, fn); cleanups.push(() => el.removeEventListener(type, fn)); };
-  const video = $('saVideo'), view = $('saView'), stage = $('saStage');
+  const $ = (id) => document.getElementById(id), video = $('saVideo'), cv = document.createElement('canvas');
+  let timer = 0, found = false, lastSig = null, seenSig = null, heldSig = null, steady = 0;
   function note(t) { $('saNote').textContent = t; $('saNote').hidden = !t; }
 
   // While a screen is connected, the results come first and entering guesses by hand is folded away.
-  const entry = sSlots.closest('details'), controls = stage.closest('details'), results = document.querySelector('.layout-sanctum');
+  const entry = sSlots.closest('details'), results = document.querySelector('.layout-sanctum');
   let arranged = false;
   function arrange(live) {
     if (live === arranged) return;
     arranged = live;
     if (live) {
       delete entry.dataset.how; entry.open = false;            // without data-how, this fold isn't saved as the player's choice
-      controls.before(results); sResultsShell.before($('saNote'));
+      entry.before(results);
     } else {
       entry.open = !!howOpen('sanctum-entry'); entry.dataset.how = 'sanctum-entry';
-      entry.after(results); stage.before($('saNote'));
+      entry.after(results);
     }
     if (!state.history.length) renderHistory();
     if (!$('sRec')) renderResultsPlaceholder();
@@ -1710,27 +1694,21 @@ function createSanctumReader() {
     renderHistory(); renderResults();
   }
 
-  function draw(cv, r) {
-    const p = r.past, last = p[p.length - 1], s = r.slots, pad = r.width * 0.6;
-    const y0 = Math.max(0, (s ? s.y0 : p[0].y) - pad), y1 = Math.min(cv.height, (last ? last.y + last.h : s.y0 + s.h) + pad);
-    view.width = cv.width; view.height = Math.round(y1 - y0); view.getContext('2d').drawImage(cv, 0, -y0);
-    view.hidden = false; $('saEmpty').hidden = true;
-  }
-
-  function take(cv, live) {
+  function take() {
+    cv.width = video.videoWidth; cv.height = video.videoHeight;
+    cv.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0);
     const r = SAR.read(cv);
     if (!r.found) {
       lastSig = null;
-      if (!live) note('No Sanctum puzzle was found in that picture. Use a screenshot that shows the whole phone screen.');
-      else if (view.hidden) note('Open the Sanctum minigame on your phone. If it’s already open, make the phone window larger.');
+      if (!found) note('Open the Sanctum minigame on your phone. If it’s already open, make the phone window larger.');
       return;
     }
-    draw(cv, r);
+    found = true;
     const s = JSON.stringify([r.n, !!r.slots, r.past.map((p) => [p.guess, p.right])]);
     steady = s === lastSig ? steady + 1 : 0; lastSig = s;
     const doubt = r.past.some((p) => !p.guess), at = doubt || !r.past.length ? 3 : 1;
-    if (live && steady < at) return;                           // skip frames caught mid-animation
-    if (s === heldSig || (live && s === seenSig)) return;
+    if (steady < at) return;         // skip frames caught mid-animation
+    if (s === heldSig || s === seenSig) return;
     heldSig = null; seenSig = s;
     const cut = r.past.findIndex((p) => !p.guess), shown = r.past.slice(0, cut < 0 ? undefined : cut).map((p) => ({ guess: p.guess, right: p.right, wrong: r.n - p.right })).reverse();
     if (doubt && !shown.length) { note('Couldn’t read the newest guess. Enter it by hand, or show the screen again.'); return; }
@@ -1742,42 +1720,24 @@ function createSanctumReader() {
     setHistory(r.n, next);
   }
 
-  const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
-  function pause(label) {
-    stream = null; clearInterval(timer); video.srcObject = null;
-    $('saLive').hidden = !Reader.stream; showSource($('saSrc'), label);
-  }
+  function pause() { clearInterval(timer); video.srcObject = null; note(''); }
   function startReading(s, isNew) {
     const kept = !isNew && Reader.keep.sanctum;
     arrange(true);
-    pause('Live'); $('saLive').hidden = true; note(''); stream = s; video.srcObject = s; video.play().catch(() => {});
-    lastSig = seenSig = heldSig = null;
+    pause(); video.srcObject = s; video.play().catch(() => {});
+    found = false; lastSig = seenSig = heldSig = null;
     if (kept) { heldSig = kept.held; if (kept.history.length) setHistory(kept.n, kept.history); }
-    timer = setInterval(() => { if (video.videoWidth) take(grab(video, video.videoWidth, video.videoHeight), true); }, 350);
+    timer = setInterval(() => { if (video.videoWidth) take(); }, 350);
   }
-  async function picture(blob) {
-    if (!blob) return;
-    let bmp; try { bmp = await createImageBitmap(blob); } catch { note('That file could not be opened as an image. Try a PNG or JPEG screenshot.'); return; }
-    if (!alive) return;
-    pause('Screenshot'); heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
-  }
-  on($('saLive'), 'click', () => { if (Reader.stream) startReading(Reader.stream, true); });
-  on($('saOpen'), 'click', () => $('saFile').click());
-  on($('saFile'), 'change', (e) => { picture(e.target.files[0]); e.target.value = ''; });
-  on(window, 'paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); picture(f); } });
-  on(stage, 'dragover', (e) => { e.preventDefault(); stage.classList.add('ss-drop'); });
-  on(stage, 'dragleave', () => stage.classList.remove('ss-drop'));
-  on(stage, 'drop', (e) => { e.preventDefault(); stage.classList.remove('ss-drop'); picture([...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))); });
 
-  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => { pause($('saSrc').textContent === 'Screenshot' ? 'Screenshot' : 'No screen yet'); arrange(false); } });
+  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => { pause(); arrange(false); } });
   return {
     // leaves the screen that is showing now unread, so that a reset or a new difficulty isn't undone at once
     hold() { heldSig = seenSig = lastSig; },
     destroy() {
-      alive = false; if (Reader.stream) Reader.keep.sanctum = { n: state.length, history: state.history, held: heldSig };
-      disconnect(); pause(''); cleanups.forEach((fn) => fn());
+      if (Reader.stream) Reader.keep.sanctum = { n: state.length, history: state.history, held: heldSig };
+      disconnect(); pause();
     },
-    test: { take, picture },
   };
 }
 
