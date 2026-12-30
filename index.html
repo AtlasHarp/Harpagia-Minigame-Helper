@@ -612,7 +612,8 @@ body::after{
 .ad-rate{ display:flex; align-items:center; gap:8px; color:#9eb6c8; font-size:13px; font-weight:800; }
 .ad-line{ display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap; padding:10px 12px; margin-top:8px; border:1px solid rgba(255,255,255,.07); border-radius:12px; background:var(--panel-2); color:#9eb6c8; }
 .ad-line.is-next{ border-color:#49D08C; background:rgba(73,208,140,.1); }
-.ad-name{ display:flex; align-items:center; gap:8px; width:190px; font-weight:800; color:#cfe0ee; }
+.ad-ic{ width:40px; height:40px; border-radius:8px; flex:0 0 auto; }
+.ad-name{ display:flex; align-items:center; gap:10px; width:210px; font-weight:800; color:#cfe0ee; }
 .ad-dia{ display:flex; gap:8px; flex:1 1 180px; } .ad-dia i{ width:11px; height:11px; transform:rotate(45deg); background:#5d6d7a; }
 .ad-dia i.w{ background:#49D08C; } .ad-dia i.f{ background:var(--red); }
 #svResults > .sub-title{ margin:16px 0 8px; }
@@ -5845,10 +5846,16 @@ const ADR = (() => {
     art = list;
   }
   const small = document.createElement('canvas'); small.width = small.height = 28;
+  function drawIcon(cx, cv, f, y, size) {
+    const s = 0.42 * f.P; cx.imageSmoothingQuality = 'high';
+    cx.drawImage(cv, f.x0 + 0.228 * f.P - s / 2, y - 0.655 * f.P - s / 2, s, s, 0, 0, size, size);
+  }
+  function icons(cv, f) {
+    return f.y.map((y) => { const c = document.createElement('canvas'); c.width = c.height = 72; drawIcon(c.getContext('2d'), cv, f, y, 72); return c.toDataURL('image/png'); });
+  }
   function readName(cv, f, y, curse) {
     if (!art) return null;
-    const cx = small.getContext('2d', { willReadFrequently: true }), s = 0.42 * f.P;
-    cx.imageSmoothingQuality = 'high'; cx.drawImage(cv, f.x0 + 0.228 * f.P - s / 2, y - 0.655 * f.P - s / 2, s, s, 0, 0, 28, 28);
+    const cx = small.getContext('2d', { willReadFrequently: true }); drawIcon(cx, cv, f, y, 28);
     const d = cx.getImageData(0, 0, 28, 28).data, px = new Uint8Array(28 * 28 * 3);
     for (let i = 0; i < 28 * 28; i++) for (let c = 0; c < 3; c++) px[i * 3 + c] = d[i * 4 + c];
     const r = SSR.rank(px, 28, art.filter((t) => t.kind === (curse ? 'curse' : 'aff')), true);
@@ -5883,7 +5890,7 @@ const ADR = (() => {
     });
     return { found: true, small: f.P < 78, frame: f, q, lines, unclear, fits: !!unclear.length || possible(lines, q) };
   }
-  return { read, loadArt, possible, ROLLS };
+  return { read, icons, loadArt, possible, ROLLS };
 })();
 
 // === advisor/view ===
@@ -5965,7 +5972,7 @@ function advisorDestroy() {
 function createAdvisorApp() {
   const $ = (id) => document.getElementById(id), GOALS = { 963: [9, 6, 3], 666: [6, 6, 6] };
   const cleanups = [], on = (t, ev, fn) => { t.addEventListener(ev, fn); cleanups.push(() => t.removeEventListener(ev, fn)); };
-  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, rolls: 0, wins: 0 })) });
+  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, icon: null, rolls: 0, wins: 0 })) });
   const copy = (s) => ({ q: s.q, lines: s.lines.map((l) => ({ ...l })) });
   const sig = (s) => s.q + '|' + s.lines.map((l) => `${l.wins}/${l.rolls}`).join('|');
   const total = (s) => s.lines.reduce((n, l) => n + l.rolls, 0);
@@ -6023,9 +6030,9 @@ function createAdvisorApp() {
   function renderLines() {
     const opts = (max, v) => Array.from({ length: max + 1 }, (_, n) => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
     $('adLines').innerHTML = A.lines.map((l, i) => {
-      const src = i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name], n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
+      const src = l.icon || (i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name]), n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
       return `<div class="ad-line">
-        <div class="ad-name">${src ? `<img class="ss-ic" src="${src}" alt="">` : ''}<span>${n}</span></div>
+        <div class="ad-name">${src ? `<img class="ad-ic" src="${src}" alt="">` : ''}<span>${n}</span></div>
         <div class="ad-dia" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${k < l.wins ? 'w' : k < l.rolls ? 'f' : ''}"></i>`).join('')}</div>
         <div class="ss-row ss-tight">
           <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="1" aria-label="${n}: add a success"${full}>Success</button>
@@ -6093,9 +6100,10 @@ function createAdvisorApp() {
     }
     const names = r.lines.map((l, i) => l.name || (sameStone ? A.lines[i].name : null)), same = sig(r) === sig(A);
     note(live && sameStone && total(A) && more > 1 ? `${more} rolls were added at once. Check that they match the game.` : same ? $('adNote').textContent.startsWith('The Ench') ? '' : $('adNote').textContent : '');
-    if (same && !unclear && names.every((n, i) => n === A.lines[i].name)) return;
+    if (same && !unclear && A.lines.every((l, i) => l.icon && names[i] === l.name)) return;
     if (!same) past = sameStone && total(r) ? [...past, copy(A)] : [];
-    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], rolls: l.rolls, wins: l.wins })) };
+    const icons = ADR.icons(cv, r.frame);
+    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], icon: icons[i], rolls: l.rolls, wins: l.wins })) };
     changed();
   }
   const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
