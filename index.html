@@ -684,7 +684,7 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot
           <button class="seg-btn" data-view="sanctum" aria-pressed="false">Sanctum</button>
           <button class="seg-btn" data-view="diamond" aria-pressed="false">Diamond EV</button>
           <button class="seg-btn" data-view="souls" aria-pressed="false">Soulstone Builds</button>
-          <button class="seg-btn" data-view="salvage" aria-pressed="false">Salvage</button>
+          <button class="seg-btn" data-view="salvage" aria-pressed="false">Salvage Affixes</button>
           <button class="seg-btn" data-view="advisor" aria-pressed="false">Soulstone Enchanting</button>
         </nav>
       </div>
@@ -712,7 +712,7 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot
         <a href="#" data-jump="sanctum">Sanctum</a>
         <a href="#" data-jump="diamond">Diamond EV</a>
         <a href="#" data-jump="souls">Soulstone Builds</a>
-        <a href="#" data-jump="salvage">Salvage</a>
+        <a href="#" data-jump="salvage">Salvage Affixes</a>
         <a href="#" data-jump="advisor">Soulstone Enchanting</a>
       </div>
       <div>© 2026 Harpagia Helper — Fan-made tool. Please don't contact souptheduck about it.</div>
@@ -801,7 +801,7 @@ const Reader = (() => {
   }
   async function start() {
     if (asking) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Sanctum, Soulstone Builds, Salvage and Soulstone Enchanting can read screenshots instead.'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Sanctum, Soulstone Builds, Salvage Affixes and Soulstone Enchanting can read screenshots instead.'); return; }
     asking = true; note('');
     let s;
     try { s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window', frameRate: { ideal: 60, max: 60 }, width: { max: 4096 }, height: { max: 4096 }, cursor: 'never' }, audio: false }); }
@@ -4907,7 +4907,7 @@ const SS_PRESETS = [
 
 let soulsApp = null;
 
-// the screen reader and scanned items, shared by Soulstone Builds and Salvage
+// the screen reader and scanned items, shared by Soulstone Builds and Salvage Affixes
 const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open>
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
@@ -5024,7 +5024,7 @@ async function soulsInit(root) {
 
 async function salvageInit(root) {
   root.innerHTML = `
-    <h2 class="title tab-title">Salvage</h2>
+    <h2 class="title tab-title">Salvage Affixes</h2>
 
     <details class="card sec-fold how-to" data-how="salvage"${howOpen('salvage')}>
       <summary><span class="panel-title">How to Use</span></summary>
