@@ -541,6 +541,8 @@ body::after{
 .scan-panel:has(.scan-capture:disabled) .ss-empty, .scan-panel:has(.scan-capture:disabled) + .zen-preview-card .ss-empty{ display:none; }
 .ss-stage .preview-zen video{ position:static; width:auto; height:auto; max-height:70vh; opacity:1; }
 .scan-badges{ margin-left:auto; }
+.badge.is-live{ background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
+.badge.is-live::before{ content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:#49D08C; vertical-align:1px; }
 .sec-fold > summary .scan-badges .badge{ margin-left:0; }
 .scan-adv{ margin-top:12px; }
 .scan-adv[open] > summary{ margin-bottom:12px; }
@@ -701,6 +703,7 @@ function getActiveView(){ try { return localStorage.getItem(KEY); } catch{ retur
 function setActiveView(v){ try { localStorage.setItem(KEY, v); } catch{} }
 
 const HOW_KEY = 'harpagia-how-';
+function showSource(el, text){ el.textContent = text; el.classList.toggle('is-live', text === 'Live'); }
 function howOpen(id){ try { return localStorage.getItem(HOW_KEY + id) === 'closed' ? '' : ' open'; } catch { return ' open'; } }
 // 'toggle' doesn't bubble, so listen in the capture phase
 document.addEventListener('toggle', (e) => {
@@ -2803,6 +2806,7 @@ function initEngine(){
       const track = streamLocal.getVideoTracks()[0];
       try{ await track.applyConstraints({ frameRate:{ideal:60,max:60} }); }catch(_){}
       try{ if ('contentHint' in track) track.contentHint='motion'; }catch(_){}
+      track.addEventListener('ended', stopCapture);
       stream = streamLocal;
       btnCapture.disabled=true; btnStopCapture.disabled=false;
       btnSetBoard.disabled=false;
@@ -3000,6 +3004,7 @@ async function zenInit(root) {
           <span class="badge scan-live">FPS: <span id="fps">0</span></span>
           <span class="badge scan-live">Phase: <span id="phase">idle</span></span>
           <span class="badge scan-live">Round: <span id="round">1</span></span>
+          <span class="badge scan-live is-live">Live</span>
           <span class="badge scan-idle">No screen yet</span>
         </span>
       </summary>
@@ -3722,6 +3727,7 @@ async function schoolRecInit(root){
           <span class="badge scan-live">Read: <span id="srRead">-</span></span>
           <span class="badge scan-live">Score: <span id="srScore">-</span></span>
           <span class="badge" id="srScanState"></span>
+          <span class="badge scan-live is-live">Live</span>
         </span>
       </summary>
       <div class="ss-row">
@@ -5101,7 +5107,7 @@ async function createSoulsApp(root, salvage = false) {
     try { bmp.close(); } catch {}
     const res = readScreen(cv);
     showCanvas(cv, res.tiles);
-    $('ssSrc').textContent = `Screenshot · ${cv.width}×${cv.height}`;
+    if (!stream) showSource($('ssSrc'), `Screenshot · ${cv.width}×${cv.height}`);
     addRead(res, how, cv);
   }
   const AREA_HINT = {
@@ -5174,7 +5180,7 @@ async function createSoulsApp(root, salvage = false) {
     try { await video.play(); } catch {}
     $('ssStop').hidden = false; $('ssAddScreen').hidden = false; $('ssAutoWrap').hidden = false;
     $('ssCapture').textContent = 'Change Window';
-    $('ssSrc').textContent = 'Live';
+    showSource($('ssSrc'), 'Live');
     if (!rafId) rafId = requestAnimationFrame(liveLoop);
     autoTimer = setInterval(() => {
       if (!stream || !video.videoWidth) return;
@@ -5199,7 +5205,7 @@ async function createSoulsApp(root, salvage = false) {
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
     clearInterval(autoTimer); autoTimer = 0; liveRead = null;
     video.srcObject = null;
-    const st = $('ssStop'); if (st) { st.hidden = true; $('ssAddScreen').hidden = true; $('ssAutoWrap').hidden = true; $('ssCapture').textContent = 'Capture Window'; }
+    const st = $('ssStop'); if (st) { st.hidden = true; $('ssAddScreen').hidden = true; $('ssAutoWrap').hidden = true; $('ssCapture').textContent = 'Capture Window'; if ($('ssSrc').textContent === 'Live') showSource($('ssSrc'), shown ? 'Last frame' : 'No screen yet'); }
   }
 
   // ---------- items UI ----------
@@ -5496,7 +5502,7 @@ async function createSoulsApp(root, salvage = false) {
 
   // ---------- events ----------
   on($('ssCapture'), 'click', startCapture);
-  on($('ssStop'), 'click', () => { stopCapture(); $('ssSrc').textContent = shown ? 'Last frame' : 'No screen yet'; });
+  on($('ssStop'), 'click', stopCapture);
   on($('ssAddScreen'), 'click', () => { const g = grabFrame(); if (!g) return; showCanvas(g.cv, g.res.tiles); addRead(g.res, rescanId ? 'Rescanned this screen' : 'Added this screen', g.cv); });
   on($('ssOpen'), 'click', () => $('ssFile').click());
   on($('ssFile'), 'change', async (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; for (const f of fs) await addImageBlob(f, `Read ${f.name}`); });
@@ -5824,12 +5830,6 @@ const ADR = (() => {
     return { rolls: seen.slice(n).every((s) => s.empty) ? n : null, seen };
   }
 
-  let art = null;
-  async function loadArt() {
-    if (art) return;
-    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), list = [];
-    const all = [...SS_AFFIXES.map((n) => [n, SS_ICONS[n], 'aff']), ...Object.entries(SS_CURSE_ICONS).map(([n, s]) => [n + ' Curse', s, 'curse'])];
-    for (const [name, src, kind] of all) {
   // Successes and fails in the order shown. The two diamond colours are told apart by which split
   // agrees with the number of successes on every line; null when no split does.
   function readOrder(lines) {
@@ -5860,6 +5860,12 @@ const ADR = (() => {
     c.body = Math.max(x1 - x0, y1 - y0) + 1; return c;
   }
 
+  let art = null;
+  async function loadArt() {
+    if (art) return;
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), list = [];
+    const all = [...SS_AFFIXES.map((n) => [n, SS_ICONS[n], 'aff']), ...Object.entries(SS_CURSE_ICONS).map(([n, s]) => [n + ' Curse', s, 'curse'])];
+    for (const [name, src, kind] of all) {
       const im = new Image(); im.src = src; try { await im.decode(); } catch { continue; }
       // affix art has the game's own size and padding; curse art was cut from a gear tile, so its dark backing is cleared
       const pic = kind === 'aff' ? im : cutOut(im);
@@ -5919,14 +5925,14 @@ const ADR = (() => {
       if (!ok) unclear.push((n && n.name) || (i === 3 ? 'the curse' : 'line ' + (i + 1)));
       return { name: n && n.name, rolls: dia.rolls, wins, seen: dia.seen, match: n && n.top };
     });
+    const order = unclear.length ? null : readOrder(lines);
+    lines.forEach((l, i) => { l.marks = order && order[i]; });
     return { found: true, small: f.P < 78, frame: f, q, lines, unclear, fits: !!unclear.length || possible(lines, q) };
   }
   return { read, icons, loadArt, possible, ROLLS };
 })();
 
 // === advisor/view ===
-    const order = unclear.length ? null : readOrder(lines);
-    lines.forEach((l, i) => { l.marks = order && order[i]; });
 const AD_KEY = 'harpagia-advisor-v1';
 let advisorApp = null;
 
@@ -6097,13 +6103,13 @@ function createAdvisorApp() {
     byHand(() => {
       const l = A.lines[+t.dataset.line]; l[t.dataset.set] = +t.value;
       if (l.wins > l.rolls) { if (t.dataset.set === 'wins') l.rolls = l.wins; else l.wins = l.rolls; }
+      l.marks = orderFor(l);
     });
   });
   on($('adRate'), 'change', (e) => byHand(() => { A.q = +e.target.value; }));
   on($('adUndo'), 'click', () => { if (!past.length) return; A = past.pop(); heldSig = seenSig; unclear = ''; note(''); changed(); });
   on($('adReset'), 'click', () => { byHand(() => { A = fresh(); }); heldSig = null; });
   document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); ask(); }));
-      l.marks = orderFor(l);
 
   // ---------- reading ----------
   const video = $('adVideo'), view = $('adView');
@@ -6150,7 +6156,7 @@ function createAdvisorApp() {
   function stop() {
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null; clearInterval(timer); video.srcObject = null;
-    $('adStop').hidden = true; $('adCapture').textContent = 'Capture Window'; $('adSrc').textContent = 'No screen yet';
+    $('adStop').hidden = true; $('adCapture').textContent = 'Capture Window'; showSource($('adSrc'), 'No screen yet');
   }
   async function capture() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Open or paste a screenshot instead.'); return; }
@@ -6163,14 +6169,14 @@ function createAdvisorApp() {
     track.addEventListener('ended', () => { if (stream === s) stop(); });
     try { await video.play(); } catch {}
     if (stream !== s) return;
-    $('adStop').hidden = false; $('adCapture').textContent = 'Change Window'; $('adSrc').textContent = 'Live';
+    $('adStop').hidden = false; $('adCapture').textContent = 'Change Window'; showSource($('adSrc'), 'Live');
     timer = setInterval(() => { if (video.videoWidth) take(grab(video, video.videoWidth, video.videoHeight), true); }, 350);
   }
   async function picture(blob) {
     if (!blob) return;
     let bmp; try { bmp = await createImageBitmap(blob); } catch { note('That file could not be opened as an image. Try a PNG or JPEG screenshot.'); return; }
     if (!alive) return;
-    stop(); $('adSrc').textContent = 'Screenshot'; heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
+    stop(); showSource($('adSrc'), 'Screenshot'); heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
   }
   on($('adCapture'), 'click', capture);
   on($('adStop'), 'click', stop);
