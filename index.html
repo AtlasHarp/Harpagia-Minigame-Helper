@@ -3401,6 +3401,63 @@ function zenDestroy() {
 // Default export for router compatibility
 
 
+// === shared/game-screen ===
+// Finds the game inside a captured picture by its bottom bar: six equal tabs, with the open one lit blue.
+const GameScreen = (() => {
+  'use strict';
+  const TABS = ['Home', 'Shop', 'Gear', 'Battle', 'Town', 'Upgrade'];
+  const LIT = [70, 133, 173], BAR = [49, 66, 86];
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  // src: a video, image or canvas of sw x sh. Copies the area at (x, y) into the work canvas at the given scale.
+  function grab(src, x, y, w, h, scale) {
+    const cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+    if (canvas.width !== cw) canvas.width = cw;
+    if (canvas.height !== ch) canvas.height = ch;
+    ctx.drawImage(src, x, y, w, h, 0, 0, cw, ch);
+    return ctx.getImageData(0, 0, cw, ch);
+  }
+
+  function findBar({ width: W, height: H, data: D }) {
+    const near = (x, y, c, tol) => {
+      const p = (y * W + x) * 4, r = D[p] - c[0], g = D[p + 1] - c[1], b = D[p + 2] - c[2];
+      return r * r + g * g + b * b <= tol * tol;
+    };
+    const lit = (x, y) => near(x, y, LIT, 30), bar = (x, y) => near(x, y, BAR, 26);
+    // a few off-colour pixels, from compression or a blurred edge, don't end the bar
+    const reach = (x, y, d, gap) => {
+      for (let k = 1; k <= gap && x + k * d >= 0 && x + k * d < W; k++) if (bar(x + k * d, y)) { x += k * d; k = 0; }
+      return x;
+    };
+    for (let y = H - 3; y > 0; y--) {
+      for (let x = 0; x < W; x++) {
+        if (!lit(x, y)) continue;
+        const x0 = x;
+        while (x < W && (lit(x, y) || (x + 1 < W && lit(x + 1, y)))) x++;
+        const w = x - x0;
+        if (w < 16) continue;
+        const row = Math.max(0, y - 1), gap = 2 + Math.round(w * 0.04), L = reach(x0, row, -1, gap), R = reach(x - 1, row, 1, gap) + 1;
+        const cell = (R - L) / 6, at = Math.round((x0 - L) / cell), slack = Math.max(2.5, cell * 0.08);
+        if (Math.abs(w - cell) > slack || Math.abs(x0 - L - at * cell) > slack) continue;
+        let top = y;
+        while (top > 0 && lit(x0 + 2, top - 1)) top--;
+        const h = (y - top + 1) / cell;
+        if (h > 0.6 && h < 0.95) return { tab: TABS[at], x: L, y: top, w: R - L };
+      }
+    }
+    return null;
+  }
+
+  return {
+    grab,
+    // { tab, x, y, w }: the open tab, and the bar's left, top and width in the source's own pixels. Null if no bar shows.
+    read(src, sw, sh) {
+      const scale = Math.min(1, 1600 / Math.max(sw, sh)), b = findBar(grab(src, 0, 0, sw, sh, scale));
+      return b && { tab: b.tab, x: b.x / scale, y: b.y / scale, w: b.w / scale };
+    },
+  };
+})();
+
 // === school-rec/read ===
 
 // Tile colours as the School board draws them. Measured from a phone capture; the three
@@ -3502,6 +3559,53 @@ function schoolReadBoard(px, w, h, cfg){
   return { values, tiles };
 }
 
+// Finds the 4x4 board on the captured game screen. rect runs from the first tile's outer edge to the last one's.
+function schoolFindBoard(src, sw, sh){
+  const bar = GameScreen.read(src, sw, sh);
+  if (bar && bar.tab !== 'Town') return { tab:bar.tab, rect:null };
+  const area = bar
+    ? { x:bar.x, y:Math.max(0, bar.y-bar.w*2.3), w:bar.w, h:Math.min(bar.y, bar.w*2.3) }
+    : { x:0, y:0, w:sw, h:sh };
+  const scale = bar ? 480/bar.w : Math.min(1, 1600/Math.max(sw, sh));
+  const { width:W, height:H, data:D } = GameScreen.grab(src, area.x, area.y, area.w, area.h, scale);
+
+  const on = new Uint8Array(W*H);
+  const dist = (p,c)=> (D[p]-c[0])**2 + (D[p+1]-c[1])**2 + (D[p+2]-c[2])**2;
+  for (let i=0,p=0; i<W*H; i++,p+=4){
+    const d = Math.min(...SCHOOL_REFS.map(rf=>dist(p, rf.rgb)));
+    if (d < 90*90 && SCHOOL_NON_TILE.every(c=>dist(p,c) > d)) on[i]=1;
+  }
+  const tiles=[], stack=[];
+  for (let i=0;i<W*H;i++){
+    if (!on[i]) continue;
+    let x0=W, x1=0, y0=H, y1=0, n=0;
+    on[i]=0; stack.push(i);
+    while (stack.length){
+      const q=stack.pop(), x=q%W, y=(q-x)/W; n++;
+      if (x<x0) x0=x; if (x>x1) x1=x; if (y<y0) y0=y; if (y>y1) y1=y;
+      if (x>0 && on[q-1]){ on[q-1]=0; stack.push(q-1); }
+      if (x<W-1 && on[q+1]){ on[q+1]=0; stack.push(q+1); }
+      if (y>0 && on[q-W]){ on[q-W]=0; stack.push(q-W); }
+      if (y<H-1 && on[q+W]){ on[q+W]=0; stack.push(q+W); }
+    }
+    const w=x1-x0+1, h=y1-y0+1;
+    if (w>=10 && w/h>0.8 && w/h<1.25 && n>w*h*0.55) tiles.push({ x:x0+w/2, y:y0+h/2, w, h });
+  }
+  for (const a of tiles){
+    const like = (x,y)=> tiles.find(t=> Math.abs(t.x-x)<a.w*0.15 && Math.abs(t.y-y)<a.w*0.15 && Math.abs(t.w-a.w)<a.w*0.2);
+    for (const b of tiles){
+      const pitch=b.x-a.x;
+      if (pitch<a.w*1.02 || pitch>a.w*1.5 || Math.abs(b.y-a.y)>a.w*0.15) continue;
+      let last=a;
+      for (let k=1; k<16 && last; k++) last=like(a.x+(k%4)*pitch, a.y+(k>>2)*pitch);
+      if (!last) continue;
+      const x=a.x-a.w/2, y=a.y-a.h/2;
+      return { tab:bar && bar.tab, rect:{ x:area.x+x/scale, y:area.y+y/scale, w:(last.x+last.w/2-x)/scale, h:(last.y+last.h/2-y)/scale } };
+    }
+  }
+  return { tab:bar && bar.tab, rect:null };
+}
+
 function schoolBoardScore(g){ return g.reduce((s,row)=> s + row.reduce((a,b)=>a+b,0), 0); }
 
 // === school-rec/engine ===
@@ -3543,6 +3647,8 @@ function initSchoolRecEngine(){
   // State
   let stream=null, running=false, hasBoard=false;
   let boardRect=null;              // video-space
+  let setByHand=false;             // a board area set by hand is never replaced by a found one
+  let gameTab=null, lastFoundTs=0, lastLookTs=0;
   let lastRead=null;               // latest raw read (for diagnostics)
   let candKey=null, candCount=0;   // stability tracking
   let board=null, boardKey=null;   // accepted board
@@ -3589,11 +3695,31 @@ function initSchoolRecEngine(){
     }
   }
 
+  // The board moves when the text above it changes, so it is looked for again even once found.
+  function lookForBoard(tsNow){
+    if (setByHand || editor.mode!=='idle' || !video.videoWidth || tsNow-lastLookTs < 300) return;
+    lastLookTs=tsNow;
+    let found;
+    try { found=schoolFindBoard(video, video.videoWidth, video.videoHeight); } catch(e){ return; }
+    const r=found.rect, tabChanged=found.tab!==gameTab;
+    gameTab=found.tab;
+    if (r){
+      lastFoundTs=tsNow;
+      const moved=!boardRect || ['x','y','w','h'].some(k=>Math.abs(r[k]-boardRect[k]) > Math.max(1.5, r.w*0.01));
+      if (moved){ boardRect=r; invalidateRead(); }
+      if (!hasBoard){ hasBoard=true; updateOverlayBox(); renderResults(); }
+    } else if (hasBoard){
+      if (tsNow-lastFoundTs > 1000) clearBoard();
+    } else if (tabChanged) renderResults();
+  }
+
   // [Additional SR Controls label, Optimal Solution label, what to do next]
   function currentStep(){
     if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
     if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
-    if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board Area and drag a box around the 4×4 tiles.'];
+    if (!hasBoard) return ['Looking for the board', 'No board yet', gameTab && gameTab!=='Town'
+      ? 'Open School from the Town tab in the game.'
+      : 'Open School in the game. If its board is already showing, press Set Board Area and drag a box around the 4×4 tiles.'];
     return ['Detecting', plan ? 'Live' : 'Reading board…', 'Waiting for a clear read of the board…'];
   }
   function renderResults(){
@@ -3804,7 +3930,7 @@ function initSchoolRecEngine(){
     }
     const sx=video.videoWidth/overlay.width, sy=video.videoHeight/overlay.height, r=editor.rect;
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
-    hasBoard=true;
+    hasBoard=true; setByHand=true;
     board=null; boardKey=null; plan=null; invalidateRead(); renderResults();
     btnClearBoard.disabled=false;
     return true;
@@ -3891,6 +4017,7 @@ function initSchoolRecEngine(){
   let rafUi=0, rafVid=0;
   function uiLoop(){ if (!running) return; drawOverlay(); rafUi=requestAnimationFrame(uiLoop); }
   function tick(now){
+    lookForBoard(now);
     processFrame(now);
   }
   const hasVFC = typeof video.requestVideoFrameCallback==='function';
@@ -3921,12 +4048,12 @@ function initSchoolRecEngine(){
   function restoreBoard(){
     const k=Reader.keep.school;
     if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
-    boardRect={...k.rect}; hasBoard=true;
+    boardRect={...k.rect}; hasBoard=true; setByHand=true;
     btnClearBoard.disabled=false;
     updateOverlayBox(); renderResults();
   }
   function clearBoard(){
-    hasBoard=false; boardRect=null; lastRead=null;
+    hasBoard=false; boardRect=null; lastRead=null; setByHand=false;
     board=null; boardKey=null; plan=null; invalidateRead();
     Object.assign(editor, { mode:'idle', rect:null, activeHandle:null });
     setOverlayPointer(false);
@@ -3992,7 +4119,7 @@ async function schoolRecInit(root){
     <details class="card sec-fold how-to" data-how="school-rec"${howOpen('school-rec')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
+        <li>Open <strong>School</strong> from the game's <strong>Town</strong> tab. The page finds the board and reads it.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -4001,6 +4128,7 @@ async function schoolRecInit(root){
       </ul>
       <div class="sub-title">Troubleshooting</div>
       <ul>
+        <li><strong>The board isn't found:</strong> press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box. <strong>Clear Board Area</strong> goes back to finding it automatically.</li>
         <li><strong>Tiles show as unclear:</strong> open <strong>Advanced Settings</strong>, turn on the diagnostics overlay and raise the tolerance a little.</li>
         <li><strong>Colors look off (HDR or heavy compression):</strong> change the match mode to Hue.</li>
         <li><strong>Still stuck:</strong> try Chrome, Edge or Brave.</li>
