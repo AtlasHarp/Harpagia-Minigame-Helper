@@ -366,8 +366,7 @@ body::after{
 }
 .slot-s{
   width:100%;
-  height:auto;
-  aspect-ratio: 1 / 1;
+  height:72px;
   border-radius:14px;
   display:flex; align-items:center; justify-content:center;
   font-weight:900; font-size:28px;
@@ -390,7 +389,8 @@ body::after{
 .results-s{ min-height:var(--results-min-h-sanctum); }
 .summary-s{ display:flex; justify-content:space-between; align-items:center; background:var(--panel-2); border-radius:12px; padding:12px 14px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .count{ font-size:26px; font-weight:900; color:#49D08C; text-shadow:0 2px rgba(0,0,0,.35); }
-.recommend{ margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
+.rec-s{ margin-top:4px; font-size:44px; line-height:1.1; font-weight:900; letter-spacing:.08em; color:#49D08C; text-shadow:0 2px rgba(0,0,0,.35); }
+.recommend{ margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .collapse{ margin-top:12px; background:var(--panel-2); border-radius:12px; padding:12px; box-shadow: inset 0 2px 0 rgba(255,255,255,.04), inset 0 -8px 16px rgba(0,0,0,.45); }
 .collapse-header{ display:flex; align-items:center; justify-content:space-between; cursor:pointer; }
 .collapse-body{ max-height:0; overflow:hidden; transition:max-height .25s ease; }
@@ -536,7 +536,7 @@ body::after{
 /* Capture panels (Zen, School Screen Record), laid out like Soulstone Builds */
 .scan-panel .btn:disabled{ opacity:.4; cursor:not-allowed; }
 .scan-panel .scan-swap:disabled{ display:none; }
-body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
+body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot-open, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
 /* Shared screen reader bar */
 .reader-bar{ margin:0; }
 .reader-bar [hidden]{ display:none !important; }
@@ -758,7 +758,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document
 // One screen capture for every tool. It outlives tab changes; only the open tool reads from it.
 const Reader = (() => {
   const $ = (id) => document.getElementById(id);
-  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0;
+  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0, watcher = null;
   const meter = document.createElement('video'); meter.muted = meter.playsInline = true;
   const count = () => { frames++; meter.requestVideoFrameCallback(count); };
   if (meter.requestVideoFrameCallback) meter.requestVideoFrameCallback(count);
@@ -789,7 +789,7 @@ const Reader = (() => {
   }
   async function start() {
     if (asking) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Soulstone Builds, Salvage and Soulstone Enchanting can read screenshots instead.'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Sanctum, Soulstone Builds, Salvage and Soulstone Enchanting can read screenshots instead.'); return; }
     asking = true; note('');
     let s;
     try { s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window', frameRate: { ideal: 60, max: 60 }, width: { max: 4096 }, height: { max: 4096 }, cursor: 'never' }, audio: false }); }
@@ -800,8 +800,9 @@ const Reader = (() => {
     meter.srcObject = s; meter.play().catch(() => {});
     render(); tune();
     if (tool) tool.start(s, true);
+    if (watcher) watcher();
   }
-  function stop() { drop(); render(); }
+  function stop() { drop(); render(); if (watcher) watcher(); }
   $('readerStart').addEventListener('click', start);
   $('readerStop').addEventListener('click', stop);
   return {
@@ -812,6 +813,8 @@ const Reader = (() => {
       return () => { if (tool === t) { tool = null; render(); tune(); } };
     },
     get stream() { return stream; },
+    // fn runs after a capture has started, changed window or ended. Returns the function that stops watching.
+    watch(fn) { watcher = fn; return () => { if (watcher === fn) watcher = null; }; },
     // what a tool wants back when it is reopened during the same capture
     get keep() { return keep; },
   };
@@ -1259,6 +1262,10 @@ async function gridInit(root){
         <li>Press <strong>Solve</strong>.</li>
         <li>Tap the rows and columns in the game as many times as the numbers beside the board show.</li>
       </ol>
+      <div class="sub-title">With a Screen Reader</div>
+      <ul>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window. The page then reads the board for you.</li>
+      </ul>
       <div class="sub-title">Tips</div>
       <ul>
         <li>Use a different device than the game. The game's board changes if you minimize it.</li>
@@ -1358,6 +1365,121 @@ function countPositionalMatches(candidate, guess){
   let m=0; for(let i=0;i<candidate.length;i++){ if(candidate[i]===guess[i]) m++; } return m;
 }
 
+// === sanctum/reader ===
+const SAR = (() => {
+  'use strict';
+  const lum = (D, p) => D[p] * 0.3 + D[p + 1] * 0.59 + D[p + 2] * 0.11;
+
+  // Rows of dark, upright tiles: the slots being filled in, and each past guess.
+  function findRows(img) {
+    const { width: W, height: H, data: D } = img, on = new Uint8Array(W * H), tiles = [], todo = [];
+    for (let i = 0, p = 0; i < on.length; i++, p += 4) { const v = lum(D, p); on[i] = v > 38 && v < 78 && Math.max(D[p], D[p + 1], D[p + 2]) - Math.min(D[p], D[p + 1], D[p + 2]) < 20 ? 1 : 0; }
+    for (let i = 0; i < on.length; i++) {
+      if (!on[i]) continue;
+      let x0 = W, x1 = 0, y0 = H, y1 = 0, n = 0; todo.push(i); on[i] = 0;
+      while (todo.length) {
+        const q = todo.pop(), x = q % W, y = (q - x) / W; n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x && on[q - 1]) { on[q - 1] = 0; todo.push(q - 1); } if (x < W - 1 && on[q + 1]) { on[q + 1] = 0; todo.push(q + 1); }
+        if (y && on[q - W]) { on[q - W] = 0; todo.push(q - W); } if (y < H - 1 && on[q + W]) { on[q + W] = 0; todo.push(q + W); }
+      }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      if (w >= 9 && w / h > 0.68 && w / h < 0.94 && n > w * h * 0.6) tiles.push({ x0, y0, w, h });
+    }
+    const rows = [];
+    for (const t of tiles.sort((a, b) => a.x0 - b.x0)) {
+      const r = rows.find(([a]) => Math.abs(a.y0 - t.y0) <= Math.max(2, a.h * 0.08) && Math.abs(a.h - t.h) <= Math.max(2, a.h * 0.08) && Math.abs(a.w - t.w) <= Math.max(2, a.w * 0.1));
+      if (r) r.push(t); else rows.push([t]);
+    }
+    return rows.filter((r) => r.length >= 3 && r.length <= 7).map((r) => {
+      const mean = (k) => r.reduce((s, t) => s + t[k], 0) / r.length, step = (r[r.length - 1].x0 - r[0].x0) / (r.length - 1);
+      return { x0: r[0].x0, y0: mean('y0'), w: mean('w'), h: mean('h'), step, n: r.length, even: r.every((t, i) => Math.abs(t.x0 - r[0].x0 - i * step) < Math.max(2, step * 0.08)) };
+    }).filter((r) => r.even && r.step > r.w && r.step < r.w * 1.4).sort((a, b) => a.y0 - b.y0);
+  }
+
+  // Characters lighter than their background in a rectangle, left to right. Enlarged so that small text keeps its gaps.
+  function glyphs(img, x0, y0, x1, y1, rise) {
+    const { width: W, data: D } = img; x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(W, Math.round(x1)); y1 = Math.min(img.height, Math.round(y1));
+    const sw = x1 - x0, sh = y1 - y0; if (sw < 4 || sh < 4) return [];
+    const v = new Float32Array(sw * sh); let top = 0;
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const q = lum(D, ((y0 + y) * W + x0 + x) * 4); v[y * sw + x] = q; if (q > top) top = q; }
+    const low = [...v].sort((a, b) => a - b)[Math.floor(v.length * 0.3)];
+    if (top - low < rise) return [];
+    const k = Math.max(1, Math.ceil(90 / sh)), w = (sw - 1) * k, h = (sh - 1) * k, cut = low + (top - low) * 0.5, m = new Uint8Array(w * h), cols = new Array(w).fill(0), out = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = Math.floor(x / k), j = Math.floor(y / k), a = x / k - i, b = y / k - j, o = j * sw + i;
+      if ((v[o] * (1 - a) + v[o + 1] * a) * (1 - b) + (v[o + sw] * (1 - a) + v[o + sw + 1] * a) * b > cut) { m[y * w + x] = 1; cols[x]++; }
+    }
+    for (let x = 0, s = -1; x <= w; x++) {
+      if (x < w && cols[x]) { if (s < 0) s = x; continue; }
+      if (s < 0) continue;
+      let t = h, b = -1;
+      for (let y = 0; y < h; y++) for (let i = s; i < x; i++) if (m[y * w + i]) { if (y < t) t = y; b = y; }
+      out.push({ h: (b - t + 1) / k, w: (x - s) / k, ...SSR.glyphVec(m, w, s, t, x - 1, b) }); s = -1;
+    }
+    return out;
+  }
+
+  const ZERO = '0017cefb820000affffffc2005fffeefff800dffc32affe34ffe2001eff69ffb00009ff9dff900007ffceff700006ffefff600006fffeff600006fffeff700006ffecff900006ffb9ffb00009ff94ffe3001eff61dffc32afff205fffddfff80008effffe9000005dffd5000|0.759';
+  let shapes = null;
+  function digit(g, max) {
+    if (!shapes) shapes = Object.entries({ ...SS_DIGITS, 0: ZERO }).filter(([k]) => /\d/.test(k)).map(([k, s]) => { const [hex, a] = s.split('|'); return { d: +k, v: Float32Array.from(hex, (c) => parseInt(c, 16) / 15), a: +a }; });
+    let best = { d: 9 }, next = 9;
+    for (const t of shapes) {
+      let d = Math.abs(g.aspect - t.a) * 0.5; for (let i = 0; i < t.v.length; i++) d += Math.abs(g.v[i] - t.v[i]) / t.v.length;
+      if (d < best.d) { next = best.d; best = { c: t.d, d }; } else if (d < next) next = d;
+    }
+    return best.d < 0.33 && next - best.d > 0.02 && best.c <= max ? best.c : null;
+  }
+
+  // the green tick or red cross beside a past guess, and its count
+  function mark(img, r, green) {
+    const { width: W, height: H, data: D } = img, end = r.x0 + (r.n - 1) * r.step + r.w, y = r.y0 + r.h * (green ? 0.11 : 0.48), y1 = y + r.h * 0.42;
+    let hue = 0;
+    for (let b = Math.round(y); b < Math.min(H, y1); b++) for (let a = Math.round(end + r.w * 0.12); a < Math.min(W, end + r.w); a++) { const p = (b * W + a) * 4; if (green ? D[p + 1] - D[p] > 35 && D[p + 1] - D[p + 2] > 15 : D[p] - D[p + 1] > 35 && D[p] - D[p + 2] > 35) hue++; }
+    if (hue < r.w * r.h * 0.008) return { seen: false, count: null };
+    const g = glyphs(img, end + r.w * 0.54, y, end + r.w * 1.02, y1, 20).filter((c) => c.h > r.h * 0.12);
+    return { seen: true, count: g.length === 1 ? digit(g[0], r.n) : null };
+  }
+
+  // the number keys sit right under the slots being filled in, one more key than there are slots
+  function hasKeys(img, r) {
+    const { width: W, height: H, data: D } = img, y = Math.round(r.y0 + r.h * 1.4), mid = r.x0 + ((r.n - 1) * r.step + r.w) / 2;
+    if (y >= H) return false;
+    const at = (x) => { const p = (y * W + Math.round(x)) * 4; return [D[p], D[p + 1], D[p + 2]]; }, far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    let on = 0;
+    for (let i = 0; i <= r.n; i++) { const x = mid + (i - r.n / 2) * r.step; if (far(at(x), at(x + r.step / 2)) > 36) on++; }
+    return on >= r.n;
+  }
+
+  // Past guesses come newest first, as the game lists them. guess or right is null when it can't be read for certain.
+  function read(cv) {
+    const img = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), rows = findRows(img);
+    let slots = null; const past = [];
+    for (const r of rows) {
+      const yes = mark(img, r, true), no = mark(img, r, false);
+      if (!yes.seen && !no.seen && !past.length) { if (!slots && hasKeys(img, r)) slots = r; continue; }
+      const guess = Array.from({ length: r.n }, (_, i) => { const x = r.x0 + i * r.step, g = glyphs(img, x + r.w * 0.2, r.y0 + r.h * 0.2, x + r.w * 0.8, r.y0 + r.h * 0.8, 50); return g.length === 1 && g[0].h > r.h * 0.15 ? digit(g[0], r.n - 1) : null; });
+      const ok = !guess.includes(null) && new Set(guess).size === r.n && yes.count !== null && yes.count + no.count === r.n && no.count !== null;
+      past.push({ y: r.y0, h: r.h, n: r.n, guess: ok ? guess : null, right: ok ? yes.count : null, raw: { guess, yes, no } });
+    }
+    const n = slots ? slots.n : past.length ? past[0].n : 0;
+    return { found: !!n, n, slots, past: past.filter((p) => p.n === n), width: (slots || rows[0] || { w: 0 }).w };
+  }
+
+  // Adds what the screen shows to the guesses known so far, oldest first. The list starts with the newest guess, so
+  // when the slots are in view and nothing matches, it's a new puzzle. Otherwise the list has been scrolled.
+  function merge(known, shown, atTop) {
+    const same = (a, b) => a.right === b.right && a.guess.join() === b.guess.join(), run = (a, b) => a.length === b.length && a.every((x, i) => same(x, b[i]));
+    if (!shown.length) return atTop ? [] : known;
+    for (let k = Math.min(known.length, shown.length); k; k--) if (run(known.slice(-k), shown.slice(0, k))) return [...known, ...shown.slice(k)];
+    if (atTop || !known.length) return shown;
+    for (let k = Math.min(known.length, shown.length); k; k--) if (run(known.slice(0, k), shown.slice(-k))) return [...shown.slice(0, -k), ...known];
+    return known;
+  }
+  return { read, merge };
+})();
+
 // === sanctum/view ===
 
 // js/sanctum/index.js
@@ -1386,6 +1508,7 @@ let sResultsShell, sHistoryList, sResetAll;
 
 // Detachable handler
 let keydownHandler = null;
+let sReader = null;
 
 async function sanctumInit(root) {
   root.innerHTML = `
@@ -1394,71 +1517,87 @@ async function sanctumInit(root) {
     <details class="card sec-fold how-to" data-how="sanctum"${howOpen('sanctum')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Choose your <strong>Difficulty</strong>. It sets the code length and which digits are used. Digits never repeat.</li>
-        <li>Enter your guess with the keypad, or press <strong>Use this guess</strong> to take the suggested one.</li>
-        <li>Make the same guess in the game, then set <strong>Right</strong> to the number of digits in the correct position. Wrong is worked out for you.</li>
-        <li>Press <strong>Confirm</strong> to narrow down the codes and get the next guess. Repeat until it's solved.</li>
+        <li>In the game, open the <strong>Sanctum</strong> minigame. Then press <strong>Capture Window</strong> under the tabs and pick your mirrored phone.</li>
+        <li>Make the <strong>Recommended Next Guess</strong> in the game.</li>
+        <li>The page reads your guess and its result, then shows the next one. Repeat until it's solved.</li>
       </ol>
+      <div class="sub-title">Without a Capture</div>
+      <ul>
+        <li><strong>Screenshot:</strong> open, paste or drop one under <strong>Additional SR Controls</strong>.</li>
+        <li><strong>By hand:</strong> under <strong>Manual Guess Entry</strong>, choose your <strong>Difficulty</strong> and enter your guess with the keypad, or press <strong>Use this guess</strong>. Set <strong>Right</strong> to the number of digits in the correct position, then press <strong>Confirm</strong>. Digits never repeat.</li>
+      </ul>
       <div class="sub-title">Tips</div>
       <ul>
+        <li>If you connect partway through a puzzle, scroll down in the game so the page can read your older guesses too.</li>
+        <li><strong>Reset Session</strong> clears the history. The page starts reading again when the game's screen changes.</li>
         <li>Use a different device than the game. The game's board changes if you minimize it.</li>
       </ul>
     </details>
 
+    <details class="card sec-fold" open>
+      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="saSrc">No screen yet</span></summary>
+      <div class="ss-row">
+        <button class="btn btn-primary" id="saLive" type="button" hidden>Read Live Screen</button>
+        <button class="btn btn-ghost shot-open" id="saOpen" type="button">Open Screenshot</button>
+        <input type="file" id="saFile" accept="image/*" hidden>
+      </div>
+      <div class="ss-note" id="saNote" role="status" hidden></div>
+      <div class="ss-stage" id="saStage">
+        <canvas id="saView" hidden aria-label="Screen preview" style="max-height:320px"></canvas>
+        <div class="ss-empty" id="saEmpty">Paste or drop a screenshot of the Sanctum screen here, or capture your mirrored phone window.</div>
+        <video id="saVideo" muted playsinline autoplay></video>
+      </div>
+    </details>
+
+    <details class="card sec-fold" data-how="sanctum-entry"${howOpen('sanctum-entry')}>
+      <summary><span class="panel-title">Manual Guess Entry</span></summary>
+      <div class="ss-row" style="margin-bottom:12px">
+        <strong>Difficulty:</strong>
+        <select id="sDifficulty" class="btn-ghost select-like">
+          <option value="Easy">Easy (0–2)</option>
+          <option value="Medium" selected>Medium (0–3)</option>
+          <option value="Hard">Hard (0–4)</option>
+          <option value="Expert">Expert (0–5)</option>
+          <option value="Master">Master (0–6)</option>
+        </select>
+        <span id="sLengthInfo" class="badge">Length: 4</span>
+      </div>
+      <div id="sSlots" class="slots-s" role="group" aria-label="Current guess slots"></div>
+      <div id="sKeypad" class="keypad-s" role="group" aria-label="Digit keypad"></div>
+
+      <div class="actions-s">
+        <button id="sDelete" class="btn btn-danger">Delete</button>
+        <button id="sClear" class="btn btn-ghost">Clear</button>
+        <button id="sConfirm" class="btn btn-primary">Confirm</button>
+      </div>
+
+      <div class="steppers-s" aria-label="Right feedback">
+        <div class="stepper-s">
+          <span>Right</span>
+          <button id="sRightMinus" class="step-btn">−</button>
+          <div id="sRightChip" class="chip">0</div>
+          <button id="sRightPlus" class="step-btn">+</button>
+        </div>
+        <div class="stepper-s">
+          <span>Wrong</span>
+          <span id="sWrongDisplay" class="readonly-pill">0</span>
+        </div>
+      </div>
+    </details>
+
     <section class="layout-sanctum">
-      <section class="card">
-        <div class="sec-head">
-          <div class="panel-title">Guess Entry</div>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <strong>Difficulty:</strong>
-            <select id="sDifficulty" class="btn-ghost select-like">
-              <option value="Easy">Easy (0–2)</option>
-              <option value="Medium" selected>Medium (0–3)</option>
-              <option value="Hard">Hard (0–4)</option>
-              <option value="Expert">Expert (0–5)</option>
-              <option value="Master">Master (0–6)</option>
-            </select>
-            <span id="sLengthInfo" class="badge">Length: 4</span>
-          </div>
-        </div>
-
-        <div id="sSlots" class="slots-s" role="group" aria-label="Current guess slots"></div>
-        <div id="sKeypad" class="keypad-s" role="group" aria-label="Digit keypad"></div>
-
-        <div class="actions-s">
-          <button id="sDelete" class="btn btn-danger">Delete</button>
-          <button id="sClear" class="btn btn-ghost">Clear</button>
-          <button id="sConfirm" class="btn btn-primary">Confirm</button>
-        </div>
-
-        <div class="steppers-s" aria-label="Right feedback">
-          <div class="stepper-s">
-            <span>Right</span>
-            <button id="sRightMinus" class="step-btn">−</button>
-            <div id="sRightChip" class="chip">0</div>
-            <button id="sRightPlus" class="step-btn">+</button>
-          </div>
-          <div class="stepper-s">
-            <span>Wrong</span>
-            <span id="sWrongDisplay" class="readonly-pill">0</span>
-          </div>
-        </div>
+      <section class="card results-s">
+        <div class="sec-head"><div class="panel-title">Results</div></div>
+        <div id="sResultsShell"></div>
       </section>
 
-      <div>
-        <section class="card results-s">
-          <div class="sec-head"><div class="panel-title">Results</div></div>
-          <div id="sResultsShell"></div>
-        </section>
-
-        <section class="card history-s" style="margin-top:16px;">
-          <div class="sec-head">
-            <div class="panel-title">History</div>
-            <button id="sResetAll" class="btn btn-ghost">Reset Session</button>
-          </div>
-          <div id="sHistoryList" class="history-list" aria-live="polite"></div>
-        </section>
-      </div>
+      <section class="card history-s">
+        <div class="sec-head">
+          <div class="panel-title">History</div>
+          <button id="sResetAll" class="btn btn-ghost">Reset Session</button>
+        </div>
+        <div id="sHistoryList" class="history-list" aria-live="polite"></div>
+      </section>
     </section>
   `;
 
@@ -1479,13 +1618,13 @@ async function sanctumInit(root) {
   sResetAll = document.getElementById('sResetAll');
 
   // Events
-  sDifficulty.addEventListener('change', onDifficultyChange);
+  sDifficulty.addEventListener('change', ()=> { onDifficultyChange(); sReader.hold(); });
   sDelete.addEventListener('click', deleteDigit);
   sClear.addEventListener('click', clearGuess);
   sConfirm.addEventListener('click', doConfirm);
   sRightMinus.addEventListener('click', ()=> { state.right--; clampRight(); });
   sRightPlus.addEventListener('click', ()=> { state.right++; clampRight(); });
-  sResetAll.addEventListener('click', ()=> resetSession(true));
+  sResetAll.addEventListener('click', ()=> { resetSession(true); sReader.hold(); });
 
   keydownHandler = (e) => {
     const active = document.querySelector('.seg-btn.active')?.dataset?.view;
@@ -1507,10 +1646,119 @@ async function sanctumInit(root) {
   document.addEventListener('keydown', keydownHandler);
 
   resetSession(true);
+  sReader = createSanctumReader();
 }
 
 function sanctumDestroy() {
+  if (sReader) { sReader.destroy(); sReader = null; }
   try { document.removeEventListener('keydown', keydownHandler); } catch {}
+}
+
+/* ===== Reading the game's screen ===== */
+
+function createSanctumReader() {
+  const $ = (id) => document.getElementById(id), cleanups = [];
+  let stream = null, timer = 0, alive = true, lastSig = null, seenSig = null, heldSig = null, steady = 0;
+  const on = (el, type, fn) => { el.addEventListener(type, fn); cleanups.push(() => el.removeEventListener(type, fn)); };
+  const video = $('saVideo'), view = $('saView'), stage = $('saStage');
+  function note(t) { $('saNote').textContent = t; $('saNote').hidden = !t; }
+
+  // While a screen is connected, the results come first and entering guesses by hand is folded away.
+  const entry = sSlots.closest('details'), controls = stage.closest('details'), results = document.querySelector('.layout-sanctum');
+  let arranged = false;
+  function arrange(live) {
+    if (live === arranged) return;
+    arranged = live;
+    if (live) {
+      delete entry.dataset.how; entry.open = false;            // without data-how, this fold isn't saved as the player's choice
+      controls.before(results); sResultsShell.before($('saNote'));
+    } else {
+      entry.open = !!howOpen('sanctum-entry'); entry.dataset.how = 'sanctum-entry';
+      entry.after(results); stage.before($('saNote'));
+    }
+    if (!state.history.length) renderHistory();
+    if (!$('sRec')) renderResultsPlaceholder();
+  }
+
+  const fitting = (n, history) => permutations(digitsForMax(n - 1)).filter((c) => history.every((h) => countPositionalMatches(c, h.guess) === h.right));
+  function setHistory(n, history) {
+    if (n !== state.length) {
+      state.difficulty = Object.keys(difficultyMap).find((k) => difficultyMap[k].max === n - 1);
+      sDifficulty.value = state.difficulty; resetSession(true);
+    }
+    state.history = history; state.candidates = fitting(n, history);
+    renderHistory(); renderResults();
+  }
+
+  function draw(cv, r) {
+    const p = r.past, last = p[p.length - 1], s = r.slots, pad = r.width * 0.6;
+    const y0 = Math.max(0, (s ? s.y0 : p[0].y) - pad), y1 = Math.min(cv.height, (last ? last.y + last.h : s.y0 + s.h) + pad);
+    view.width = cv.width; view.height = Math.round(y1 - y0); view.getContext('2d').drawImage(cv, 0, -y0);
+    view.hidden = false; $('saEmpty').hidden = true;
+  }
+
+  function take(cv, live) {
+    const r = SAR.read(cv);
+    if (!r.found) {
+      lastSig = null;
+      if (!live) note('No Sanctum puzzle was found in that picture. Use a screenshot that shows the whole phone screen.');
+      else if (view.hidden) note('Open the Sanctum minigame on your phone. If it’s already open, make the phone window larger.');
+      return;
+    }
+    draw(cv, r);
+    const s = JSON.stringify([r.n, !!r.slots, r.past.map((p) => [p.guess, p.right])]);
+    steady = s === lastSig ? steady + 1 : 0; lastSig = s;
+    const doubt = r.past.some((p) => !p.guess), at = doubt || !r.past.length ? 3 : 1;
+    if (live && steady < at) return;                           // skip frames caught mid-animation
+    if (s === heldSig || (live && s === seenSig)) return;
+    heldSig = null; seenSig = s;
+    const cut = r.past.findIndex((p) => !p.guess), shown = r.past.slice(0, cut < 0 ? undefined : cut).map((p) => ({ guess: p.guess, right: p.right, wrong: r.n - p.right })).reverse();
+    if (doubt && !shown.length) { note('Couldn’t read the newest guess. Enter it by hand, or show the screen again.'); return; }
+    const known = r.n === state.length ? state.history : [];
+    let next = SAR.merge(known, shown, !!r.slots);
+    if (next !== shown && !fitting(r.n, next).length && fitting(r.n, shown).length) next = shown;
+    note(doubt && next.length < r.past.length ? 'Couldn’t read an older guess. Scroll down in the game to show it.' : '');
+    if (r.n === state.length && JSON.stringify(next) === JSON.stringify(state.history) && $('sRec')) return;
+    setHistory(r.n, next);
+  }
+
+  const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
+  function pause(label) {
+    stream = null; clearInterval(timer); video.srcObject = null;
+    $('saLive').hidden = !Reader.stream; showSource($('saSrc'), label);
+  }
+  function startReading(s, isNew) {
+    const kept = !isNew && Reader.keep.sanctum;
+    arrange(true);
+    pause('Live'); $('saLive').hidden = true; note(''); stream = s; video.srcObject = s; video.play().catch(() => {});
+    lastSig = seenSig = heldSig = null;
+    if (kept) { heldSig = kept.held; if (kept.history.length) setHistory(kept.n, kept.history); }
+    timer = setInterval(() => { if (video.videoWidth) take(grab(video, video.videoWidth, video.videoHeight), true); }, 350);
+  }
+  async function picture(blob) {
+    if (!blob) return;
+    let bmp; try { bmp = await createImageBitmap(blob); } catch { note('That file could not be opened as an image. Try a PNG or JPEG screenshot.'); return; }
+    if (!alive) return;
+    pause('Screenshot'); heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
+  }
+  on($('saLive'), 'click', () => { if (Reader.stream) startReading(Reader.stream, true); });
+  on($('saOpen'), 'click', () => $('saFile').click());
+  on($('saFile'), 'change', (e) => { picture(e.target.files[0]); e.target.value = ''; });
+  on(window, 'paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); picture(f); } });
+  on(stage, 'dragover', (e) => { e.preventDefault(); stage.classList.add('ss-drop'); });
+  on(stage, 'dragleave', () => stage.classList.remove('ss-drop'));
+  on(stage, 'drop', (e) => { e.preventDefault(); stage.classList.remove('ss-drop'); picture([...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))); });
+
+  const disconnect = Reader.connect({ rate: 15, hint: 'detail', start: startReading, stop: () => { pause($('saSrc').textContent === 'Screenshot' ? 'Screenshot' : 'No screen yet'); arrange(false); } });
+  return {
+    // leaves the screen that is showing now unread, so that a reset or a new difficulty isn't undone at once
+    hold() { heldSig = seenSig = lastSig; },
+    destroy() {
+      alive = false; if (Reader.stream) Reader.keep.sanctum = { n: state.length, history: state.history, held: heldSig };
+      disconnect(); pause(''); cleanups.forEach((fn) => fn());
+    },
+    test: { take, picture },
+  };
 }
 
 /* ===== Logic and rendering ===== */
@@ -1574,7 +1822,7 @@ function renderHistory(){
     const ph = document.createElement('div');
     ph.className = 'placeholder';
     ph.style.height = 'calc(var(--history-min-h-sanctum) - 10px)';
-    ph.textContent = 'No attempts yet — enter a full guess, set Right, then Confirm.';
+    ph.textContent = Reader.stream ? 'No attempts yet — your guesses appear here as you make them in the game.' : 'No attempts yet — enter a full guess, set Right, then Confirm.';
     sHistoryList.appendChild(ph);
     return;
   }
@@ -1589,7 +1837,7 @@ function renderHistory(){
 }
 
 function renderResultsPlaceholder(){
-  sResultsShell.innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-sanctum) - 10px);">Solution area — press Confirm after entering a full guess and Right count.</div>`;
+  sResultsShell.innerHTML = `<div class="placeholder" style="height:calc(var(--results-min-h-sanctum) - 10px);">${Reader.stream ? 'Your next guess appears here once the Sanctum screen is showing.' : 'Solution area — press Confirm after entering a full guess and Right count.'}</div>`;
 }
 
 function renderResults(){
@@ -1597,16 +1845,16 @@ function renderResults(){
   const recommended = count>0 ? state.candidates[0] : null;
   const wrap = document.createElement('div');
   wrap.innerHTML = `
-    <div class="summary-s">
-      <div class="sub-title" style="margin:0">Remaining Possibilities</div>
-      <div class="count" id="sRemain">${count}</div>
-    </div>
     <div class="recommend">
       <div>
         <div class="sub-title">Recommended Next Guess</div>
-        <div class="mono" id="sRec">${recommended ? recommended.join('') : '-'}</div>
+        <div class="mono rec-s" id="sRec">${recommended ? recommended.join('') : '-'}</div>
       </div>
       <div><button id="sUseRec" class="btn btn-primary" ${recommended ? '' : 'disabled'}>Use this guess</button></div>
+    </div>
+    <div class="summary-s">
+      <div class="sub-title" style="margin:0">Remaining Possibilities</div>
+      <div class="count" id="sRemain">${count}</div>
     </div>
     <div class="collapse" id="sCollapse">
       <div class="collapse-header">
@@ -1639,6 +1887,7 @@ function renderResults(){
   if(useBtn && recommended){
     useBtn.addEventListener('click', ()=>{
       state.guess = recommended.slice();
+      sSlots.closest('details').open = true;
       renderSlots();
       validateConfirm();
     });
@@ -3738,12 +3987,11 @@ function initSchoolRecEngine(){
 let schoolRecEngine = null;
 async function schoolRecInit(root){
   root.innerHTML = `
-    <h2 class="title tab-title">School Screen Record</h2>
+    <h2 class="title tab-title">School</h2>
 
     <details class="card sec-fold how-to" data-how="school-rec"${howOpen('school-rec')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
         <li>Press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
@@ -3825,58 +4073,38 @@ function schoolRecDestroy(){
   schoolRecEngine = null;
 }
 
-// === school/view (sub-options: Main Tool / Screen Record Tool) ===
+// === school/view (by hand, or from the screen while one is connected) ===
 
-const SCHOOL_SUB_KEY = 'school_sub_view';
-const schoolSubs = {
+const schoolTools = {
   main: { init: gridInit,      destroy: gridDestroy },
   rec:  { init: schoolRecInit, destroy: schoolRecDestroy },
 };
-let schoolSubCurrent = null;
+let schoolTool = null, schoolUnwatch = null;
 
-async function schoolShowSub(name){
-  if (!schoolSubs[name]) name = 'main';
-  if (schoolSubCurrent){
-    try { schoolSubs[schoolSubCurrent].destroy(); } catch(e){ console.warn('School sub destroy error:', e); }
+function schoolLeaveTool(){
+  if (schoolTool){
+    try { schoolTools[schoolTool].destroy(); } catch(e){ console.warn('School tool destroy error:', e); }
   }
-  schoolSubCurrent = name;
-  try { localStorage.setItem(SCHOOL_SUB_KEY, name); } catch {}
-  document.querySelectorAll('#schoolSubToggle .seg-btn').forEach(b => {
-    const on = b.dataset.sub === name;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-  const host = document.getElementById('schoolSubRoot');
-  host.innerHTML = '';
-  await schoolSubs[name].init(host);
+  schoolTool = null;
+}
+
+async function schoolShowTool(root){
+  const name = Reader.stream ? 'rec' : 'main';
+  if (name === schoolTool) return;
+  schoolLeaveTool();
+  schoolTool = name;
+  root.innerHTML = '';
+  await schoolTools[name].init(root);
 }
 
 async function schoolInit(root){
-  root.innerHTML = `
-    <div style="display:flex; justify-content:center; margin-bottom:16px;">
-      <nav class="segmented" id="schoolSubToggle" aria-label="School tool mode">
-        <button class="seg-btn" data-sub="main" aria-pressed="false">Main Tool</button>
-        <button class="seg-btn" data-sub="rec" aria-pressed="false">Screen Record Tool</button>
-      </nav>
-    </div>
-    <div id="schoolSubRoot"></div>
-  `;
-  document.getElementById('schoolSubToggle').addEventListener('click', (e) => {
-    const btn = e.target.closest('.seg-btn');
-    if (!btn || btn.dataset.sub === schoolSubCurrent) return;
-    e.preventDefault();
-    schoolShowSub(btn.dataset.sub);
-  });
-  let saved = null;
-  try { saved = localStorage.getItem(SCHOOL_SUB_KEY); } catch {}
-  await schoolShowSub(saved || 'main');
+  schoolUnwatch = Reader.watch(() => schoolShowTool(root));
+  await schoolShowTool(root);
 }
 
 function schoolDestroy(){
-  if (schoolSubCurrent){
-    try { schoolSubs[schoolSubCurrent].destroy(); } catch(e){ console.warn('School sub destroy error:', e); }
-  }
-  schoolSubCurrent = null;
+  schoolUnwatch();
+  schoolLeaveTool();
 }
 
 // === souls/data ===
@@ -4495,7 +4723,7 @@ const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="ssAddScreen" type="button" hidden>Add This Screen</button>
-        <button class="btn btn-ghost" id="ssOpen" type="button">Open Screenshots</button>
+        <button class="btn btn-ghost shot-open" id="ssOpen" type="button">Open Screenshots</button>
         <input type="file" id="ssFile" accept="image/*" multiple hidden>
       </div>
       <label class="ss-check" id="ssAutoWrap" hidden><input type="checkbox" id="ssAuto"> Add new pages automatically as I flip through them</label>
@@ -6044,7 +6272,7 @@ async function advisorInit(root) {
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
-        <button class="btn btn-ghost" id="adOpen" type="button">Open Screenshot</button>
+        <button class="btn btn-ghost shot-open" id="adOpen" type="button">Open Screenshot</button>
         <input type="file" id="adFile" accept="image/*" hidden>
       </div>
       <div class="ss-note" id="adNote" role="status" hidden></div>
