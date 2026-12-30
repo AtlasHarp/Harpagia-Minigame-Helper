@@ -789,7 +789,7 @@ const Reader = (() => {
   }
   async function start() {
     if (asking) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Soulstone Builds, Salvage and Soulstone Advisor can read screenshots instead.'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Soulstone Builds, Salvage and Soulstone Enchanting can read screenshots instead.'); return; }
     asking = true; note('');
     let s;
     try { s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window', frameRate: { ideal: 60, max: 60 }, width: { max: 4096 }, height: { max: 4096 }, cursor: 'never' }, audio: false }); }
