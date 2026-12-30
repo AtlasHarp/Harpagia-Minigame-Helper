@@ -6041,8 +6041,8 @@ async function advisorInit(root) {
       </div>
     </details>
 
-    <section class="card">
-      <div class="sec-head"><div class="panel-title">Enchanting Preferences</div></div>
+    <details class="card sec-fold" data-how="advisor-prefs"${howOpen('advisor-prefs')}>
+      <summary><span class="panel-title">Enchanting Preferences</span></summary>
       <div class="segmented" role="group" aria-label="Target">
         <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
         <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
@@ -6060,7 +6060,7 @@ async function advisorInit(root) {
         </div>
         <span class="ad-colors-note" id="adColorsNote" hidden>The app’s colors are picked up when a soulstone with successes and fails is scanned.</span>
       </div>
-    </section>
+    </details>
 
     <section class="card">
       <div class="sec-head">
