@@ -758,7 +758,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document
 // One screen capture for every tool. It outlives tab changes; only the open tool reads from it.
 const Reader = (() => {
   const $ = (id) => document.getElementById(id);
-  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0;
+  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0, watcher = null;
   const meter = document.createElement('video'); meter.muted = meter.playsInline = true;
   const count = () => { frames++; meter.requestVideoFrameCallback(count); };
   if (meter.requestVideoFrameCallback) meter.requestVideoFrameCallback(count);
@@ -800,8 +800,9 @@ const Reader = (() => {
     meter.srcObject = s; meter.play().catch(() => {});
     render(); tune();
     if (tool) tool.start(s, true);
+    if (watcher) watcher();
   }
-  function stop() { drop(); render(); }
+  function stop() { drop(); render(); if (watcher) watcher(); }
   $('readerStart').addEventListener('click', start);
   $('readerStop').addEventListener('click', stop);
   return {
@@ -812,6 +813,8 @@ const Reader = (() => {
       return () => { if (tool === t) { tool = null; render(); tune(); } };
     },
     get stream() { return stream; },
+    // fn runs after a capture has started, changed window or ended. Returns the function that stops watching.
+    watch(fn) { watcher = fn; return () => { if (watcher === fn) watcher = null; }; },
     // what a tool wants back when it is reopened during the same capture
     get keep() { return keep; },
   };
@@ -1259,6 +1262,10 @@ async function gridInit(root){
         <li>Press <strong>Solve</strong>.</li>
         <li>Tap the rows and columns in the game as many times as the numbers beside the board show.</li>
       </ol>
+      <div class="sub-title">With a Screen Reader</div>
+      <ul>
+        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window. The page then reads the board for you.</li>
+      </ul>
       <div class="sub-title">Tips</div>
       <ul>
         <li>Use a different device than the game. The game's board changes if you minimize it.</li>
@@ -3980,12 +3987,11 @@ function initSchoolRecEngine(){
 let schoolRecEngine = null;
 async function schoolRecInit(root){
   root.innerHTML = `
-    <h2 class="title tab-title">School Screen Record</h2>
+    <h2 class="title tab-title">School</h2>
 
     <details class="card sec-fold how-to" data-how="school-rec"${howOpen('school-rec')}>
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
-        <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
         <li>Press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
@@ -4067,58 +4073,38 @@ function schoolRecDestroy(){
   schoolRecEngine = null;
 }
 
-// === school/view (sub-options: Main Tool / Screen Record Tool) ===
+// === school/view (by hand, or from the screen while one is connected) ===
 
-const SCHOOL_SUB_KEY = 'school_sub_view';
-const schoolSubs = {
+const schoolTools = {
   main: { init: gridInit,      destroy: gridDestroy },
   rec:  { init: schoolRecInit, destroy: schoolRecDestroy },
 };
-let schoolSubCurrent = null;
+let schoolTool = null, schoolUnwatch = null;
 
-async function schoolShowSub(name){
-  if (!schoolSubs[name]) name = 'main';
-  if (schoolSubCurrent){
-    try { schoolSubs[schoolSubCurrent].destroy(); } catch(e){ console.warn('School sub destroy error:', e); }
+function schoolLeaveTool(){
+  if (schoolTool){
+    try { schoolTools[schoolTool].destroy(); } catch(e){ console.warn('School tool destroy error:', e); }
   }
-  schoolSubCurrent = name;
-  try { localStorage.setItem(SCHOOL_SUB_KEY, name); } catch {}
-  document.querySelectorAll('#schoolSubToggle .seg-btn').forEach(b => {
-    const on = b.dataset.sub === name;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-  const host = document.getElementById('schoolSubRoot');
-  host.innerHTML = '';
-  await schoolSubs[name].init(host);
+  schoolTool = null;
+}
+
+async function schoolShowTool(root){
+  const name = Reader.stream ? 'rec' : 'main';
+  if (name === schoolTool) return;
+  schoolLeaveTool();
+  schoolTool = name;
+  root.innerHTML = '';
+  await schoolTools[name].init(root);
 }
 
 async function schoolInit(root){
-  root.innerHTML = `
-    <div style="display:flex; justify-content:center; margin-bottom:16px;">
-      <nav class="segmented" id="schoolSubToggle" aria-label="School tool mode">
-        <button class="seg-btn" data-sub="main" aria-pressed="false">Main Tool</button>
-        <button class="seg-btn" data-sub="rec" aria-pressed="false">Screen Record Tool</button>
-      </nav>
-    </div>
-    <div id="schoolSubRoot"></div>
-  `;
-  document.getElementById('schoolSubToggle').addEventListener('click', (e) => {
-    const btn = e.target.closest('.seg-btn');
-    if (!btn || btn.dataset.sub === schoolSubCurrent) return;
-    e.preventDefault();
-    schoolShowSub(btn.dataset.sub);
-  });
-  let saved = null;
-  try { saved = localStorage.getItem(SCHOOL_SUB_KEY); } catch {}
-  await schoolShowSub(saved || 'main');
+  schoolUnwatch = Reader.watch(() => schoolShowTool(root));
+  await schoolShowTool(root);
 }
 
 function schoolDestroy(){
-  if (schoolSubCurrent){
-    try { schoolSubs[schoolSubCurrent].destroy(); } catch(e){ console.warn('School sub destroy error:', e); }
-  }
-  schoolSubCurrent = null;
+  schoolUnwatch();
+  schoolLeaveTool();
 }
 
 // === souls/data ===
