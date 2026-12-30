@@ -536,7 +536,7 @@ body::after{
 /* Capture panels (Zen, School Screen Record), laid out like Soulstone Builds */
 .scan-panel .btn:disabled{ opacity:.4; cursor:not-allowed; }
 .scan-panel .scan-swap:disabled{ display:none; }
-body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
+body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot-open, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
 /* Shared screen reader bar */
 .reader-bar{ margin:0; }
 .reader-bar [hidden]{ display:none !important; }
@@ -1531,7 +1531,7 @@ async function sanctumInit(root) {
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="saSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="saLive" type="button" hidden>Read Live Screen</button>
-        <button class="btn btn-ghost" id="saOpen" type="button">Open Screenshot</button>
+        <button class="btn btn-ghost shot-open" id="saOpen" type="button">Open Screenshot</button>
         <input type="file" id="saFile" accept="image/*" hidden>
       </div>
       <div class="ss-note" id="saNote" role="status" hidden></div>
@@ -4737,7 +4737,7 @@ const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="ssAddScreen" type="button" hidden>Add This Screen</button>
-        <button class="btn btn-ghost" id="ssOpen" type="button">Open Screenshots</button>
+        <button class="btn btn-ghost shot-open" id="ssOpen" type="button">Open Screenshots</button>
         <input type="file" id="ssFile" accept="image/*" multiple hidden>
       </div>
       <label class="ss-check" id="ssAutoWrap" hidden><input type="checkbox" id="ssAuto"> Add new pages automatically as I flip through them</label>
@@ -6286,7 +6286,7 @@ async function advisorInit(root) {
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
-        <button class="btn btn-ghost" id="adOpen" type="button">Open Screenshot</button>
+        <button class="btn btn-ghost shot-open" id="adOpen" type="button">Open Screenshot</button>
         <input type="file" id="adFile" accept="image/*" hidden>
       </div>
       <div class="ss-note" id="adNote" role="status" hidden></div>
