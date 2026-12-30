@@ -617,7 +617,10 @@ body::after{
 .ad-ic{ width:40px; height:40px; border-radius:8px; flex:0 0 auto; }
 .ad-name{ display:flex; align-items:center; gap:10px; width:210px; font-weight:800; color:#cfe0ee; }
 .ad-dia{ display:flex; gap:8px; flex:1 1 180px; } .ad-dia i{ width:11px; height:11px; transform:rotate(45deg); background:#5d6d7a; }
+.ad-dia.is-app i:not(.w):not(.f){ background:#afb0b0; }
 .ad-dia i.w{ background:#49D08C; } .ad-dia i.f{ background:var(--red); }
+.ad-colors{ display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; } .ad-colors .ss-label{ margin:0; } .ad-colors .seg-btn{ padding:7px 12px; font-size:13px; }
+.ad-colors-note{ color:#9eb6c8; font-size:13px; }
 #svResults > .sub-title{ margin:16px 0 8px; }
 .ss-fold{ margin-top:12px; } .sv-item .ss-fold{ margin:6px 4px 4px; }
 .ss-fold > summary{ cursor:pointer; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#9eb6c8; margin-bottom:8px; }
@@ -5830,18 +5833,25 @@ const ADR = (() => {
     return { rolls: seen.slice(n).every((s) => s.empty) ? n : null, seen };
   }
 
-  // Successes and fails in the order shown. The two diamond colours are told apart by which split
-  // agrees with the number of successes on every line; null when no split does.
-  function readOrder(lines) {
+  // Successes and fails in the order shown, for lines that share one pair of gem colours. The colours are told
+  // apart by which split agrees with the successes on every line. When both splits agree, known colours decide,
+  // then brightness. Null when no split agrees.
+  function readOrder(lines, known) {
     const used = lines.map((l) => l.seen.slice(0, l.rolls).map((s) => s.rgb)), all = used.flat();
     const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     let pair = null, gap = 45;
     for (const a of all) for (const b of all) { const d = far(a, b); if (d > gap) { gap = d; pair = [a, b]; } }
-    for (const [win, fail] of pair ? [pair, [pair[1], pair[0]]] : [[[0, 0, 0], null], [null, [0, 0, 0]]]) {
-      const marks = used.map((u) => u.map((c) => (!fail || (win && far(c, win) < far(c, fail)) ? 'w' : 'f')).join(''));
-      if (marks.every((m, i) => m.split('w').length - 1 === lines[i].wins)) return marks;
+    const fits = (pair ? [pair, [pair[1], pair[0]]] : [[[0, 0, 0], null], [null, [0, 0, 0]]]).map(([win, fail]) => ({ win, fail,
+      marks: used.map((u) => u.map((c) => (!fail || (win && far(c, win) < far(c, fail)) ? 'w' : 'f')).join('')) }))
+      .filter((o) => o.marks.every((m, i) => m.split('w').length - 1 === lines[i].wins));
+    if (!fits.length) return null;
+    const score = ({ win, fail }) => (known && known.w && known.f ? far(win, known.f) + far(fail, known.w) - far(win, known.w) - far(fail, known.f) : Math.max(...win) - Math.max(...fail));
+    const best = pair && fits.length > 1 && score(fits[1]) > score(fits[0]) ? fits[1] : fits[0], gems = {};
+    for (const k of 'wf') {
+      const c = all.filter((_, i) => best.marks.join('')[i] === k);
+      if (c.length) gems[k] = [0, 1, 2].map((n) => Math.round(c.reduce((t, x) => t + x[n], 0) / c.length));
     }
-    return null;
+    return { marks: best.marks, gems, sure: fits.length === 1 };
   }
 
   function cutOut(im) {
@@ -5916,7 +5926,8 @@ const ADR = (() => {
     return !!(reachable(wins, rolls - wins) & (1 << q));
   }
 
-  function read(cv) {
+  // gems: the colours learned so far, { aff: { w, f }, curse: { w, f } }
+  function read(cv, gems = {}) {
     const img = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), f = findDividers(img);
     if (!f) return { found: false };
     const q = readRate(img, f), unclear = q === null ? ['the success rate'] : [];
@@ -5925,9 +5936,16 @@ const ADR = (() => {
       if (!ok) unclear.push((n && n.name) || (i === 3 ? 'the curse' : 'line ' + (i + 1)));
       return { name: n && n.name, rolls: dia.rolls, wins, seen: dia.seen, match: n && n.top };
     });
-    const order = unclear.length ? null : readOrder(lines);
-    lines.forEach((l, i) => { l.marks = order && order[i]; });
-    return { found: true, small: f.P < 78, frame: f, q, lines, unclear, fits: !!unclear.length || possible(lines, q) };
+    // a group that reads both ways takes its cue from colours learned earlier, then all four lines together, then the other group
+    let aff = null, curse = null;
+    if (!unclear.length) {
+      const three = lines.slice(0, 3), last = lines.slice(3), all = readOrder(lines), hint = all && all.sure ? all.gems : null;
+      aff = readOrder(three, gems.aff); curse = readOrder(last, gems.curse);
+      if (aff && !aff.sure) aff = readOrder(three, gems.aff && gems.aff.w && gems.aff.f ? gems.aff : hint || (curse && curse.sure ? curse.gems : null));
+      if (curse && !curse.sure) curse = readOrder(last, gems.curse && gems.curse.w && gems.curse.f ? gems.curse : hint || (aff && aff.sure ? aff.gems : gems.aff));
+    }
+    lines.forEach((l, i) => { l.marks = i < 3 ? aff && aff.marks[i] : curse && curse.marks[0]; });
+    return { found: true, small: f.P < 78, frame: f, q, lines, unclear, gems: { aff: aff && aff.sure ? aff.gems : {}, curse: curse && curse.sure ? curse.gems : {} }, fits: !!unclear.length || possible(lines, q) };
   }
   return { read, icons, loadArt, possible, ROLLS };
 })();
@@ -5991,6 +6009,14 @@ async function advisorInit(root) {
         <div class="panel-title">Your Soulstone</div>
         <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
       </div>
+      <div class="ad-colors">
+        <span class="ss-label" id="adColorsLabel">Gem colors</span>
+        <div class="segmented" role="group" aria-labelledby="adColorsLabel">
+          <button class="seg-btn" type="button" data-gems="result">Successes/Failures</button>
+          <button class="seg-btn" type="button" data-gems="app">Match the App</button>
+        </div>
+        <span class="ad-colors-note" id="adColorsNote" hidden>The app’s colors are picked up when a soulstone with successes and fails is scanned.</span>
+      </div>
       <div id="adLines"></div>
       <div class="ss-row" style="margin-top:12px">
         <button class="btn btn-ghost ss-sm" id="adUndo" type="button">Undo</button>
@@ -6022,12 +6048,14 @@ function createAdvisorApp() {
   }
   const total = (s) => s.lines.reduce((n, l) => n + l.rolls, 0);
   const label = (i) => A.lines[i].name || (i === 3 ? 'Curse' : 'Affix ' + (i + 1));
-  let A = fresh(), goal = '963', past = [], unclear = '', heldSig = null, answer = null, alive = true;
+  let A = fresh(), goal = '963', colors = 'result', gems = { aff: {}, curse: {} }, past = [], unclear = '', heldSig = null, answer = null, alive = true;
   try {
     const d = JSON.parse(localStorage.getItem(AD_KEY));
     if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy(d); A.lines.forEach((l) => { l.marks = orderFor(l); }); if (GOALS[d.goal]) goal = d.goal; }
+    if (d && d.colors === 'app') colors = 'app';
+    if (d && d.gems) for (const g of ['aff', 'curse']) for (const k of 'wf') { const c = (d.gems[g] || {})[k]; if (Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) gems[g][k] = c; }
   } catch {}
-  const save = () => { try { localStorage.setItem(AD_KEY, JSON.stringify({ ...A, goal })); } catch {} };
+  const save = () => { try { localStorage.setItem(AD_KEY, JSON.stringify({ ...A, goal, colors, gems })); } catch {} };
 
   // ---------- solver ----------
   const ready = new Set(); let askId = 0, solverError = false;
@@ -6072,13 +6100,23 @@ function createAdvisorApp() {
     document.querySelectorAll('[data-goal]').forEach((b) => { const sel = b.dataset.goal === goal; b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel); });
     nextLine = r.next; drawPreview();
   }
+  // a colour that hasn't been scanned for the curse yet is borrowed from the affixes
+  const gemColor = (i, k) => { const c = colors === 'app' && ((i === 3 && gems.curse[k]) || gems.aff[k] || gems.curse[k]); return c ? ` style="background:rgb(${c.join()})"` : ''; };
+  function learn(seen) {
+    let news = false;
+    for (const g of ['aff', 'curse']) for (const k of 'wf') {
+      const c = seen[g][k], old = gems[g][k];
+      if (c && (!old || Math.hypot(c[0] - old[0], c[1] - old[1], c[2] - old[2]) > 15)) { gems[g][k] = c; news = true; }
+    }
+    if (news) { save(); renderLines(); }
+  }
   function renderLines() {
     const opts = (max, v) => Array.from({ length: max + 1 }, (_, n) => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
     $('adLines').innerHTML = A.lines.map((l, i) => {
       const src = l.icon || (i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name]), n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
       return `<div class="ad-line">
         <div class="ad-name">${src ? `<img class="ad-ic" src="${src}" alt="">` : ''}<span>${n}</span></div>
-        <div class="ad-dia" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${l.marks[k] || ''}"></i>`).join('')}</div>
+        <div class="ad-dia${colors === 'app' ? ' is-app' : ''}" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${l.marks[k] || ''}"${l.marks[k] ? gemColor(i, l.marks[k]) : ''}></i>`).join('')}</div>
         <div class="ss-row ss-tight">
           <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="1" aria-label="${n}: add a success"${full}>Success</button>
           <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="0" aria-label="${n}: add a fail"${full}>Fail</button>
@@ -6086,6 +6124,8 @@ function createAdvisorApp() {
           <select class="select-zen ss-select" data-set="rolls" data-line="${i}" aria-label="${n}: rolls used">${opts(ADR.ROLLS, l.rolls)}</select>
         </div></div>`;
     }).join('');
+    document.querySelectorAll('[data-gems]').forEach((b) => { const sel = b.dataset.gems === colors; b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel); });
+    $('adColorsNote').hidden = colors !== 'app' || !!((gems.aff.w || gems.curse.w) && (gems.aff.f || gems.curse.f));
     $('adRate').value = A.q; $('adUndo').disabled = !past.length;
   }
   function changed() { save(); renderLines(); ask(); }
@@ -6111,6 +6151,8 @@ function createAdvisorApp() {
   on($('adReset'), 'click', () => { byHand(() => { A = fresh(); }); heldSig = null; });
   document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); ask(); }));
 
+  document.querySelectorAll('[data-gems]').forEach((b) => on(b, 'click', () => { colors = b.dataset.gems; save(); renderLines(); renderResult(); }));
+
   // ---------- reading ----------
   const video = $('adVideo'), view = $('adView');
   let stream = null, timer = 0, shown = null, frame = null, nextLine, lastSig = null, seenSig = null, steady = 0;
@@ -6126,7 +6168,7 @@ function createAdvisorApp() {
   }
   function block(why) { if (unclear !== why) { unclear = why; renderResult(); } }
   function take(cv, live) {
-    const r = ADR.read(cv); shown = cv; frame = r.found ? r.frame : null; drawPreview();
+    const r = ADR.read(cv, gems); shown = cv; frame = r.found ? r.frame : null; drawPreview();
     if (!r.found) {
       steady = 0; lastSig = null;
       note(live ? 'The Enchantress screen isn’t in view. The advice below is for the last rolls that were read.' : 'The Enchantress screen wasn’t found in that picture. Show the Soulstones page with all four lines in view.');
@@ -6144,6 +6186,7 @@ function createAdvisorApp() {
     if (live && sameStone && total(r) && r.lines.some((l, i) => l.rolls < A.lines[i].rolls || l.wins < A.lines[i].wins)) {
       note(''); block('This screen shows fewer rolls than before. If it’s a different soulstone, press New Soulstone.'); return;
     }
+    learn(r.gems);
     const names = r.lines.map((l, i) => l.name || (sameStone ? A.lines[i].name : null)), same = sig(r) === sig(A);
     note(live && sameStone && total(A) && more > 1 ? `${more} rolls were added at once. Check that they match the game.` : same ? $('adNote').textContent.startsWith('The Ench') ? '' : $('adNote').textContent : '');
     if (same && !unclear && A.lines.every((l, i) => l.icon && names[i] === l.name)) return;
