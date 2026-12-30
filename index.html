@@ -2428,10 +2428,7 @@ function initEngine(){
     }
 
     if (e.key === 'Enter'){
-      commitEditorRectToBoard();
-      editor.mode='idle';
-      setOverlayPointer(false);
-      btnDoneEdit.disabled=true;
+      btnDoneEdit.click();
       used=true;
     }
 
