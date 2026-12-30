@@ -366,8 +366,7 @@ body::after{
 }
 .slot-s{
   width:100%;
-  height:auto;
-  aspect-ratio: 1 / 1;
+  height:72px;
   border-radius:14px;
   display:flex; align-items:center; justify-content:center;
   font-weight:900; font-size:28px;
@@ -1517,7 +1516,7 @@ async function sanctumInit(root) {
       <div class="sub-title">Without a Capture</div>
       <ul>
         <li><strong>Screenshot:</strong> open, paste or drop one under <strong>Additional SR Controls</strong>.</li>
-        <li><strong>By hand:</strong> choose your <strong>Difficulty</strong> and enter your guess with the keypad, or press <strong>Use this guess</strong>. Set <strong>Right</strong> to the number of digits in the correct position, then press <strong>Confirm</strong>. Digits never repeat.</li>
+        <li><strong>By hand:</strong> under <strong>Manual Guess Entry</strong>, choose your <strong>Difficulty</strong> and enter your guess with the keypad, or press <strong>Use this guess</strong>. Set <strong>Right</strong> to the number of digits in the correct position, then press <strong>Confirm</strong>. Digits never repeat.</li>
       </ul>
       <div class="sub-title">Tips</div>
       <ul>
@@ -1542,60 +1541,55 @@ async function sanctumInit(root) {
       </div>
     </details>
 
+    <details class="card sec-fold" data-how="sanctum-entry"${howOpen('sanctum-entry')}>
+      <summary><span class="panel-title">Manual Guess Entry</span></summary>
+      <div class="ss-row" style="margin-bottom:12px">
+        <strong>Difficulty:</strong>
+        <select id="sDifficulty" class="btn-ghost select-like">
+          <option value="Easy">Easy (0–2)</option>
+          <option value="Medium" selected>Medium (0–3)</option>
+          <option value="Hard">Hard (0–4)</option>
+          <option value="Expert">Expert (0–5)</option>
+          <option value="Master">Master (0–6)</option>
+        </select>
+        <span id="sLengthInfo" class="badge">Length: 4</span>
+      </div>
+      <div id="sSlots" class="slots-s" role="group" aria-label="Current guess slots"></div>
+      <div id="sKeypad" class="keypad-s" role="group" aria-label="Digit keypad"></div>
+
+      <div class="actions-s">
+        <button id="sDelete" class="btn btn-danger">Delete</button>
+        <button id="sClear" class="btn btn-ghost">Clear</button>
+        <button id="sConfirm" class="btn btn-primary">Confirm</button>
+      </div>
+
+      <div class="steppers-s" aria-label="Right feedback">
+        <div class="stepper-s">
+          <span>Right</span>
+          <button id="sRightMinus" class="step-btn">−</button>
+          <div id="sRightChip" class="chip">0</div>
+          <button id="sRightPlus" class="step-btn">+</button>
+        </div>
+        <div class="stepper-s">
+          <span>Wrong</span>
+          <span id="sWrongDisplay" class="readonly-pill">0</span>
+        </div>
+      </div>
+    </details>
+
     <section class="layout-sanctum">
-      <section class="card">
-        <div class="sec-head">
-          <div class="panel-title">Guess Entry</div>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <strong>Difficulty:</strong>
-            <select id="sDifficulty" class="btn-ghost select-like">
-              <option value="Easy">Easy (0–2)</option>
-              <option value="Medium" selected>Medium (0–3)</option>
-              <option value="Hard">Hard (0–4)</option>
-              <option value="Expert">Expert (0–5)</option>
-              <option value="Master">Master (0–6)</option>
-            </select>
-            <span id="sLengthInfo" class="badge">Length: 4</span>
-          </div>
-        </div>
-
-        <div id="sSlots" class="slots-s" role="group" aria-label="Current guess slots"></div>
-        <div id="sKeypad" class="keypad-s" role="group" aria-label="Digit keypad"></div>
-
-        <div class="actions-s">
-          <button id="sDelete" class="btn btn-danger">Delete</button>
-          <button id="sClear" class="btn btn-ghost">Clear</button>
-          <button id="sConfirm" class="btn btn-primary">Confirm</button>
-        </div>
-
-        <div class="steppers-s" aria-label="Right feedback">
-          <div class="stepper-s">
-            <span>Right</span>
-            <button id="sRightMinus" class="step-btn">−</button>
-            <div id="sRightChip" class="chip">0</div>
-            <button id="sRightPlus" class="step-btn">+</button>
-          </div>
-          <div class="stepper-s">
-            <span>Wrong</span>
-            <span id="sWrongDisplay" class="readonly-pill">0</span>
-          </div>
-        </div>
+      <section class="card results-s">
+        <div class="sec-head"><div class="panel-title">Results</div></div>
+        <div id="sResultsShell"></div>
       </section>
 
-      <div>
-        <section class="card results-s">
-          <div class="sec-head"><div class="panel-title">Results</div></div>
-          <div id="sResultsShell"></div>
-        </section>
-
-        <section class="card history-s" style="margin-top:16px;">
-          <div class="sec-head">
-            <div class="panel-title">History</div>
-            <button id="sResetAll" class="btn btn-ghost">Reset Session</button>
-          </div>
-          <div id="sHistoryList" class="history-list" aria-live="polite"></div>
-        </section>
-      </div>
+      <section class="card history-s">
+        <div class="sec-head">
+          <div class="panel-title">History</div>
+          <button id="sResetAll" class="btn btn-ghost">Reset Session</button>
+        </div>
+        <div id="sHistoryList" class="history-list" aria-live="polite"></div>
+      </section>
     </section>
   `;
 
@@ -1867,6 +1861,7 @@ function renderResults(){
   if(useBtn && recommended){
     useBtn.addEventListener('click', ()=>{
       state.guess = recommended.slice();
+      sSlots.closest('details').open = true;
       renderSlots();
       validateConfirm();
     });
