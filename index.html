@@ -686,7 +686,7 @@ body::after{
           <button class="seg-btn" data-view="diamond" aria-pressed="false">Diamond EV</button>
           <button class="seg-btn" data-view="souls" aria-pressed="false">Soulstone Builds</button>
           <button class="seg-btn" data-view="salvage" aria-pressed="false">Salvage</button>
-          <button class="seg-btn" data-view="advisor" aria-pressed="false">Soulstone Advisor</button>
+          <button class="seg-btn" data-view="advisor" aria-pressed="false">Soulstone Enchanting</button>
         </nav>
       </div>
     </header>
@@ -701,7 +701,7 @@ body::after{
         <a href="#" data-jump="diamond">Diamond EV</a>
         <a href="#" data-jump="souls">Soulstone Builds</a>
         <a href="#" data-jump="salvage">Salvage</a>
-        <a href="#" data-jump="advisor">Soulstone Advisor</a>
+        <a href="#" data-jump="advisor">Soulstone Enchanting</a>
       </div>
       <div>© 2026 Harpagia Helper — fan-made utility</div>
     </footer>
@@ -5673,7 +5673,7 @@ async function createSoulsApp(root, salvage = false) {
 }
 
 // === advisor/engine ===
-// Soulstone Advisor: the best line to roll next. Runs in a worker, so it can't use anything outside itself.
+// Soulstone Enchanting: the best line to roll next. Runs in a worker, so it can't use anything outside itself.
 // A line is (rolls left, successes). The three affixes are interchangeable, so only sorted triples are stored.
 function advisorWorker() {
   const ROLLS = 10, CURSE_MAX = 4, RATES = [0.25, 0.35, 0.45, 0.55, 0.65, 0.75];
@@ -6020,7 +6020,7 @@ let advisorApp = null;
 
 async function advisorInit(root) {
   root.innerHTML = `
-    <h2 class="title tab-title">Soulstone Advisor</h2>
+    <h2 class="title tab-title">Soulstone Enchanting</h2>
 
     <details class="card sec-fold how-to" data-how="advisor"${howOpen('advisor')}>
       <summary><span class="panel-title">How to Use</span></summary>
