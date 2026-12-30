@@ -615,6 +615,12 @@ body::after{
 /* points at the 9/6/3 button above */
 .ad-order::before{ content:''; position:absolute; top:-7px; left:72px; width:12px; height:12px; transform:rotate(45deg); background:#0a1a20; border:solid var(--blue); border-width:1px 0 0 1px; }
 .ad-want{ display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; margin-top:8px; } .ad-want label{ display:flex; align-items:center; gap:8px; color:#cfe0ee; font-weight:800; font-size:14px; } .ad-want .ad-ic{ width:28px; height:28px; border-radius:6px; }
+.tip{ position:relative; display:inline-flex; vertical-align:middle; }
+.tip-i{ width:18px; height:18px; padding:0; border:1px solid #9eb6c8; border-radius:50%; background:none; color:#9eb6c8; font:italic 700 12px/1 Georgia,serif; cursor:help; }
+.tip-i:hover, .tip-i:focus-visible{ color:#EAF2F8; border-color:#EAF2F8; } .tip-i:focus-visible{ outline:2px solid var(--blue); outline-offset:2px; }
+.tip-box{ position:absolute; z-index:30; bottom:calc(100% + 8px); left:50%; box-sizing:border-box; width:min(280px, calc(100vw - 24px)); transform:translateX(calc(-50% + var(--shift, 0px))); padding:10px 12px; border:1px solid rgba(255,255,255,.18); border-radius:10px; background:#12252e; box-shadow:0 10px 28px rgba(0,0,0,.5); color:#EAF2F8; font-size:13px; font-weight:500; line-height:1.45; text-align:left; display:none; }
+.tip:hover .tip-box, .tip:focus-within .tip-box{ display:block; }
+.ad-rate-wrap{ display:flex; align-items:center; gap:8px; }
 .ad-rate{ display:flex; align-items:center; gap:8px; color:#9eb6c8; font-size:13px; font-weight:800; }
 .ad-line{ display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap; padding:10px 12px; margin-top:8px; border:1px solid rgba(255,255,255,.07); border-radius:12px; background:var(--panel-2); color:#9eb6c8; }
 .ad-line.is-next{ border-color:#49D08C; background:rgba(73,208,140,.1); }
@@ -717,6 +723,18 @@ document.addEventListener('toggle', (e) => {
   const id = e.target.dataset && e.target.dataset.how;
   if (id) try { localStorage.setItem(HOW_KEY + id, e.target.open ? 'open' : 'closed'); } catch {}
 }, true);
+
+// === shared/tooltip ===
+// a small "i" that explains the number beside it, on hover, focus or tap
+const infoTip = (id, label, text) => `<span class="tip"><button class="tip-i" type="button" aria-label="${label}" aria-describedby="${id}">i</button><span class="tip-box" role="tooltip" id="${id}">${text}</span></span>`;
+function placeTip(e) {
+  const tip = e.target.closest && e.target.closest('.tip'); if (!tip) return;
+  const box = tip.lastElementChild, at = tip.getBoundingClientRect(), mid = at.left + at.width / 2, half = box.offsetWidth / 2, edge = document.documentElement.clientWidth - 12;
+  box.style.setProperty('--shift', Math.max(12 - (mid - half), 0) - Math.max(mid + half - edge, 0) + 'px');
+}
+document.addEventListener('mouseover', placeTip);
+document.addEventListener('focusin', placeTip);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.activeElement.classList.contains('tip-i')) document.activeElement.blur(); });
 
 // === shared/format ===
 
@@ -6067,7 +6085,10 @@ async function advisorInit(root) {
     <section class="card">
       <div class="sec-head">
         <div class="panel-title">Current Soulstone</div>
-        <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
+        <div class="ad-rate-wrap">
+          <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
+          ${infoTip('adRateTip', 'About the success rate', 'Starts at 75%. It drops 10 points after each success and rises 10 after each fail, and always stays between 25% and 75%.')}
+        </div>
       </div>
       <div id="adResult" class="ad-result" aria-live="polite"></div>
       <div id="adLines"></div>
@@ -6132,6 +6153,11 @@ function createAdvisorApp() {
 
   // ---------- advice ----------
   const met = (g) => { const w = A.lines.slice(0, 3).map((l) => l.wins).sort((a, b) => b - a); return A.lines[3].wins <= 4 && (g === '963' ? orders(A.want).some((o) => o.every((n, i) => A.lines[i].wins >= n)) : GOALS[g].every((n, i) => w[i] >= n)); };
+  // what a new soulstone manages, to compare the current chance with
+  function usual(g) {
+    const set = A.want.filter(Boolean), pct = g === '666' ? '13.3' : !set.length ? '3.9' : set.length > 1 ? '1.1' : { 9: '2.0', 6: '1.6', 3: '1.8' }[set[0]];
+    return `A new soulstone reaches ${GOALS[g].join('/')}${g === '963' && set.length ? ' with these priorities' : ''} about ${pct}% of the time. This chance is for your current soulstone, if you follow the advice on every roll.`;
+  }
   function advice() {
     if (unclear) return { kind: 'warn', head: 'No advice yet', text: unclear };
     if (!ADR.possible(A.lines, A.q)) return { kind: 'warn', head: 'No advice yet', text: 'These results can’t lead to this success rate. Check the numbers under Current Soulstone.' };
@@ -6145,7 +6171,7 @@ function createAdvisorApp() {
     const a = answer[i], g = targets[i], pct = (a.win * 100).toFixed(a.win < 0.1 ? 2 : 1) + '%';
     const text = met(g) ? `${name(g)} is met so far. Chance of still having it after every roll: ${pct}.`
       : `${i ? name('963') + ' is out of reach, so this aims for 6/6/6. ' : ''}Chance of ${name(g)}: ${pct}.`;
-    return { kind: 'go', head: `Enchant ${label(a.next)}`, text, next: a.next, win: a.win };
+    return { kind: 'go', head: `Enchant ${label(a.next)}`, text, next: a.next, win: a.win, tip: usual(g) };
   }
   function renderResult() {
     if (!alive) return;
@@ -6153,6 +6179,7 @@ function createAdvisorApp() {
     box.className = 'ad-result' + (r.kind ? ' is-' + r.kind : '');
     box.innerHTML = '<div class="ad-head"></div><div class="ad-text"></div>' + (r.win ? `<div class="ss-bar"><i style="display:block;height:100%;background:#49D08C;width:${r.win * 100}%"></i></div>` : '');
     box.children[0].textContent = r.head; box.children[1].textContent = r.text;
+    if (r.tip) box.children[1].insertAdjacentHTML('beforeend', ' ' + infoTip('adChanceTip', 'About this chance', r.tip));
     document.querySelectorAll('#adLines .ad-line').forEach((el, i) => el.classList.toggle('is-next', i === r.next));
     document.querySelectorAll('[data-goal]').forEach((b) => { const sel = b.dataset.goal === goal; b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel); });
     nextLine = r.next; drawPreview();
