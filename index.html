@@ -611,6 +611,7 @@ body::after{
 .ad-result{ margin-top:14px; padding:14px 16px; border-radius:12px; background:var(--panel-2); border-left:4px solid #9eb6c8; }
 .ad-result.is-go, .ad-result.is-good{ border-color:#49D08C; } .ad-result.is-bad{ border-color:var(--red); } .ad-result.is-warn{ border-color:#F1C40F; }
 .ad-head{ font-size:24px; font-weight:900; color:#EAF2F8; } .ad-text{ color:#cfe0ee; font-size:14px; line-height:1.5; margin:4px 0 8px; }
+.ad-want{ display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; margin-top:12px; } .ad-want label{ display:flex; align-items:center; gap:8px; color:#cfe0ee; font-weight:800; font-size:14px; } .ad-want .ad-ic{ width:28px; height:28px; border-radius:6px; }
 .ad-rate{ display:flex; align-items:center; gap:8px; color:#9eb6c8; font-size:13px; font-weight:800; }
 .ad-line{ display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap; padding:10px 12px; margin-top:8px; border:1px solid rgba(255,255,255,.07); border-radius:12px; background:var(--panel-2); color:#9eb6c8; }
 .ad-line.is-next{ border-color:#49D08C; background:rgba(73,208,140,.1); }
@@ -5659,11 +5660,12 @@ function advisorWorker() {
     return c * (c + 1) * (c + 2) / 6 + b * (b + 1) / 2 + a;
   };
   // ordered by rolls left, so a roll always leads to an earlier, already solved state
-  function lineStates(ok) {
+  // successes past `cap` make no difference, so they are counted as `cap`
+  function lineStates(ok, cap = ROLLS) {
     const at = new Int16Array(121).fill(-1), left = [], won = [], hit = [], miss = [];
-    for (let r = 0; r <= ROLLS; r++) for (let s = 0; s + r <= ROLLS; s++) if (ok(r, s)) { at[r * 11 + s] = left.length; left.push(r); won.push(s); }
+    for (let r = 0; r <= ROLLS; r++) for (let s = 0; s + r <= ROLLS && s <= cap; s++) if (ok(r, s)) { at[r * 11 + s] = left.length; left.push(r); won.push(s); }
     for (let i = 0; i < left.length; i++) {
-      hit.push(left[i] ? at[(left[i] - 1) * 11 + won[i] + 1] : -1);
+      hit.push(left[i] ? at[(left[i] - 1) * 11 + Math.min(cap, won[i] + 1)] : -1);
       miss.push(left[i] ? at[(left[i] - 1) * 11 + won[i]] : -1);
     }
     return { n: left.length, at, left, won, hit, miss };
@@ -5702,6 +5704,9 @@ function advisorWorker() {
       const x = lines.map((l, n) => (n < 3 ? A : C).at[(ROLLS - l.rolls) * 11 + l.wins]);
       return x.some((i) => i < 0) ? 0 : V[(rank3(x[0], x[1], x[2]) * nc + x[3]) * 6 + q];
     };
+    return advisor(value);
+  }
+  function advisor(value) {
     const roll = (lines, n, win) => lines.map((l, i) => (i === n ? { rolls: l.rolls + 1, wins: l.wins + win } : l));
     return (lines, q) => {
       const odds = lines.map((l, n) => (l.rolls >= ROLLS ? -1
@@ -5710,9 +5715,46 @@ function advisorWorker() {
     };
   }
 
+  // The same for targets tied to particular affixes. goals: every accepted [affix 1, affix 2, affix 3].
+  function solveTied(goals) {
+    const L = [0, 1, 2].map((n) => { const t = goals.map((g) => g[n]), low = Math.min(...t); return lineStates((r, s) => s + r >= low, Math.max(...t)); });
+    const cap = [0, 1, 2].map((n) => Math.max(...goals.map((g) => g[n])));
+    const [X, Y, Z] = L, C = lineStates((r, s) => s <= CURSE_MAX), nc = C.n, sz = nc * 6, sy = Z.n * sz, sx = Y.n * sy;
+    const V = new Float32Array(X.n * sx);
+    // which accepted goals each line can still meet, one bit per goal
+    const can = L.map((l, n) => l.left.map((left, i) => goals.reduce((m, g, b) => m | (l.won[i] + left >= g[n] ? 1 << b : 0), 0)));
+    for (let x = 0; x < X.n; x++) for (let y = 0; y < Y.n; y++) for (let z = 0; z < Z.n; z++) {
+      if (!(can[0][x] & can[1][y] & can[2][z])) continue;
+      const o = x * sx + y * sy + z * sz, hit = [], miss = [];
+      [[X, x, sx], [Y, y, sy], [Z, z, sz]].forEach(([l, i, step]) => {
+        if (!l.left[i]) return;
+        hit.push(l.hit[i] < 0 ? -1 : o + (l.hit[i] - i) * step);
+        miss.push(l.miss[i] < 0 ? -1 : o + (l.miss[i] - i) * step);
+      });
+      for (let c = 0; c < nc; c++) for (let q = 0; q < 6; q++) {
+        const up = q ? q - 1 : 0, down = q < 5 ? q + 1 : 5, p = RATES[q];
+        let best = hit.length || C.left[c] ? 0 : 1;
+        for (let m = 0; m < hit.length; m++) {
+          const v = (hit[m] < 0 ? 0 : p * V[hit[m] + c * 6 + up]) + (miss[m] < 0 ? 0 : (1 - p) * V[miss[m] + c * 6 + down]);
+          if (v > best) best = v;
+        }
+        if (C.left[c]) {
+          const v = (C.hit[c] < 0 ? 0 : p * V[o + C.hit[c] * 6 + up]) + (1 - p) * V[o + C.miss[c] * 6 + down];
+          if (v > best) best = v;
+        }
+        V[o + c * 6 + q] = best;
+      }
+    }
+    return advisor((lines, q) => {
+      const x = lines.map((l, n) => (n < 3 ? L[n].at[(ROLLS - l.rolls) * 11 + Math.min(cap[n], l.wins)] : C.at[(ROLLS - l.rolls) * 11 + l.wins]));
+      return x.some((i) => i < 0) ? 0 : V[x[0] * sx + x[1] * sy + x[2] * sz + x[3] * 6 + q];
+    });
+  }
+
   const solved = {};
   self.onmessage = ({ data }) => {
     if (data.solve) for (const goal of data.solve) { solved[goal.join('/')] = solve(goal); self.postMessage({ ready: goal.join('/') }); }
+    else if (data.tie) { solved.tied = null; solved.tied = solveTied(data.tie); }
     else self.postMessage({ id: data.id, answers: data.goals.map((g) => solved[g](data.lines, data.q)) });
   };
 }
@@ -5968,8 +6010,9 @@ async function advisorInit(root) {
       </ol>
       <div class="sub-title">Targets</div>
       <ul>
-        <li>The numbers are successes on your three affixes, in any order. Both targets also need 4 or fewer on the curse.</li>
+        <li>The numbers are successes on your three affixes, in any order unless you choose. Both targets also need 4 or fewer on the curse.</li>
         <li><strong>9/6/3, then 6/6/6:</strong> tries for 9/6/3 and switches to 6/6/6 if that becomes impossible. A new soulstone reaches 9/6/3 about 3.9% of the time.</li>
+        <li><strong>Choosing affixes:</strong> under 9/6/3, pick the affix that should get the 9, the 6 or the 3. <strong>Any</strong> leaves it open. Asking for a set order makes 9/6/3 less likely.</li>
         <li><strong>6/6/6 only:</strong> a new soulstone reaches it about 13.3% of the time.</li>
       </ul>
       <div class="sub-title">If a Reading Looks Wrong</div>
@@ -6001,6 +6044,7 @@ async function advisorInit(root) {
         <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
         <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
       </div>
+      <div id="adWant" class="ad-want" role="group" aria-label="Successes wanted on each affix"></div>
       <div id="adResult" class="ad-result" aria-live="polite"></div>
     </section>
 
@@ -6037,8 +6081,8 @@ function advisorDestroy() {
 function createAdvisorApp() {
   const $ = (id) => document.getElementById(id), GOALS = { 963: [9, 6, 3], 666: [6, 6, 6] };
   const cleanups = [], on = (t, ev, fn) => { t.addEventListener(ev, fn); cleanups.push(() => t.removeEventListener(ev, fn)); };
-  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, icon: null, rolls: 0, wins: 0, marks: '' })) });
-  const copy = (s) => ({ q: s.q, lines: s.lines.map((l) => ({ ...l })) });
+  const fresh = () => ({ q: 5, want: [0, 0, 0], lines: [0, 1, 2, 3].map(() => ({ name: null, icon: null, rolls: 0, wins: 0, marks: '' })) });
+  const copy = (s) => ({ q: s.q, want: [...s.want], lines: s.lines.map((l) => ({ ...l })) });
   const sig = (s) => s.q + '|' + s.lines.map((l) => `${l.wins}/${l.rolls}${l.marks || ''}`).join('|');
   // the roll order, changed as little as possible to match the counts
   function orderFor(l) {
@@ -6046,19 +6090,22 @@ function createAdvisorApp() {
     for (let i = m.length - 1; i >= 0 && extra; i--) if (m[i] === (extra > 0 ? 'w' : 'f')) { m[i] = extra > 0 ? 'f' : 'w'; extra += extra > 0 ? -1 : 1; }
     return m.join('');
   }
+  // want: the successes chosen for each affix, 0 for any. orders: every way to give out 9, 6 and 3 that respects it.
+  const orders = (want) => [[9, 6, 3], [9, 3, 6], [6, 9, 3], [6, 3, 9], [3, 9, 6], [3, 6, 9]].filter((o) => o.every((n, i) => !want[i] || want[i] === n));
+  const isWant = (w) => orders(w).length > 0;
   const total = (s) => s.lines.reduce((n, l) => n + l.rolls, 0);
   const label = (i) => A.lines[i].name || (i === 3 ? 'Curse' : 'Affix ' + (i + 1));
   let A = fresh(), goal = '963', colors = 'result', gems = { aff: {}, curse: {} }, past = [], unclear = '', heldSig = null, answer = null, alive = true;
   try {
     const d = JSON.parse(localStorage.getItem(AD_KEY));
-    if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy(d); A.lines.forEach((l) => { l.marks = orderFor(l); }); if (GOALS[d.goal]) goal = d.goal; }
+    if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy({ ...d, want: Array.isArray(d.want) && d.want.length === 3 && isWant(d.want) ? d.want : [0, 0, 0] }); A.lines.forEach((l) => { l.marks = orderFor(l); }); if (GOALS[d.goal]) goal = d.goal; }
     if (d && d.colors === 'app') colors = 'app';
     if (d && d.gems) for (const g of ['aff', 'curse']) for (const k of 'wf') { const c = (d.gems[g] || {})[k]; if (Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) gems[g][k] = c; }
   } catch {}
   const save = () => { try { localStorage.setItem(AD_KEY, JSON.stringify({ ...A, goal, colors, gems })); } catch {} };
 
   // ---------- solver ----------
-  const ready = new Set(); let askId = 0, solverError = false;
+  const ready = new Set(); let askId = 0, solverError = false, tied = '';
   const url = URL.createObjectURL(new Blob([`(${advisorWorker})()`], { type: 'text/javascript' })), worker = new Worker(url);
   worker.onmessage = ({ data }) => {
     if (data.ready) { ready.add(data.ready); ask(); }
@@ -6068,17 +6115,18 @@ function createAdvisorApp() {
   worker.postMessage({ solve: [GOALS[666], GOALS[963]] });
   function ask() {
     askId++; answer = null;
-    const goals = goal === '963' ? ['9/6/3', '6/6/6'] : ['6/6/6'];
-    if (goals.every((g) => ready.has(g))) worker.postMessage({ id: askId, goals, lines: A.lines.map(({ rolls, wins }) => ({ rolls, wins })), q: A.q });
+    const tie = goal === '963' && A.want.some(Boolean), goals = goal === '963' ? [tie ? 'tied' : '9/6/3', '6/6/6'] : ['6/6/6'];
+    if (tie && tied !== A.want.join()) { tied = A.want.join(); worker.postMessage({ tie: orders(A.want) }); }
+    if (goals.every((g) => g === 'tied' || ready.has(g))) worker.postMessage({ id: askId, goals, lines: A.lines.map(({ rolls, wins }) => ({ rolls, wins })), q: A.q });
     else renderResult();
   }
 
   // ---------- advice ----------
-  const met = (g) => { const w = A.lines.slice(0, 3).map((l) => l.wins).sort((a, b) => b - a); return A.lines[3].wins <= 4 && GOALS[g].every((n, i) => w[i] >= n); };
+  const met = (g) => { const w = A.lines.slice(0, 3).map((l) => l.wins).sort((a, b) => b - a); return A.lines[3].wins <= 4 && (g === '963' ? orders(A.want).some((o) => o.every((n, i) => A.lines[i].wins >= n)) : GOALS[g].every((n, i) => w[i] >= n)); };
   function advice() {
     if (unclear) return { kind: 'warn', head: 'No advice yet', text: unclear };
     if (!ADR.possible(A.lines, A.q)) return { kind: 'warn', head: 'No advice yet', text: 'These results can’t lead to this success rate. Check the numbers under Your Soulstone.' };
-    const targets = goal === '963' ? ['963', '666'] : ['666'], done = total(A) === 40, name = (g) => GOALS[g].join('/');
+    const targets = goal === '963' ? ['963', '666'] : ['666'], done = total(A) === 40, name = (g) => GOALS[g].join('/') + (g === '963' && A.want.some(Boolean) ? ' with your choices' : '');
     const hit = targets.find(met);
     if (done) return hit ? { kind: 'good', head: `${name(hit)} reached`, text: 'Every roll is used.' } : { kind: 'bad', head: 'Target missed', text: 'Every roll is used.' };
     if (solverError) return { kind: 'warn', head: 'The odds could not be worked out', text: 'Reload the page to try again.' };
@@ -6087,7 +6135,7 @@ function createAdvisorApp() {
     if (i < 0) return { kind: 'bad', head: 'Target out of reach', text: `${targets.map(name).join(' and ')} can no longer be reached with this soulstone.` };
     const a = answer[i], g = targets[i], pct = (a.win * 100).toFixed(a.win < 0.1 ? 2 : 1) + '%';
     const text = met(g) ? `${name(g)} is met so far. Chance of still having it after every roll: ${pct}.`
-      : `${i ? '9/6/3 is out of reach, so this aims for 6/6/6. ' : ''}Chance of ${name(g)}: ${pct}.`;
+      : `${i ? name('963') + ' is out of reach, so this aims for 6/6/6. ' : ''}Chance of ${name(g)}: ${pct}.`;
     return { kind: 'go', head: `Enchant ${label(a.next)}`, text, next: a.next, win: a.win };
   }
   function renderResult() {
@@ -6110,7 +6158,15 @@ function createAdvisorApp() {
     }
     if (news) { save(); renderLines(); }
   }
+  function renderWant() {
+    $('adWant').hidden = goal !== '963';
+    $('adWant').innerHTML = [0, 1, 2].map((i) => {
+      const src = A.lines[i].icon || SS_ICONS[A.lines[i].name];
+      return `<label>${src ? `<img class="ad-ic" src="${src}" alt="">` : ''}<span>${label(i)}</span><select class="select-zen ss-select" data-want="${i}">${[0, 9, 6, 3].map((n) => `<option value="${n}"${n === A.want[i] ? ' selected' : ''}>${n || 'Any'}</option>`).join('')}</select></label>`;
+    }).join('') + `<button class="btn btn-ghost ss-sm" type="button" data-any${A.want.some(Boolean) ? '' : ' hidden'}>Any Order</button>`;
+  }
   function renderLines() {
+    renderWant();
     const opts = (max, v) => Array.from({ length: max + 1 }, (_, n) => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
     $('adLines').innerHTML = A.lines.map((l, i) => {
       const src = l.icon || (i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name]), n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
@@ -6147,9 +6203,19 @@ function createAdvisorApp() {
     });
   });
   on($('adRate'), 'change', (e) => byHand(() => { A.q = +e.target.value; }));
-  on($('adUndo'), 'click', () => { if (!past.length) return; A = past.pop(); heldSig = seenSig; unclear = ''; note(''); changed(); });
+  on($('adWant'), 'change', (e) => {
+    const i = +e.target.dataset.want, n = +e.target.value, other = n ? A.want.indexOf(n) : -1;
+    if (other >= 0) A.want[other] = A.want[i];
+    A.want[i] = n;
+    if (n && A.want.filter(Boolean).length === 2) A.want = orders(A.want)[0];   // the third is settled by the other two
+    changed(); document.querySelector(`[data-want="${i}"]`).focus();
+  });
+  on($('adWant'), 'click', (e) => { if (e.target.closest('[data-any]')) { A.want = [0, 0, 0]; changed(); document.querySelector('[data-want="0"]').focus(); } });
+  on($('adUndo'), 'click', () => {
+    if (!past.length) return;
+    const want = A.want, undoesReset = !total(A); A = past.pop(); if (!undoesReset || !total(A)) A.want = want; heldSig = seenSig; unclear = ''; note(''); changed(); });
   on($('adReset'), 'click', () => { byHand(() => { A = fresh(); }); heldSig = null; });
-  document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); ask(); }));
+  document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); renderWant(); ask(); }));
 
   document.querySelectorAll('[data-gems]').forEach((b) => on(b, 'click', () => { colors = b.dataset.gems; save(); renderLines(); renderResult(); }));
 
@@ -6192,7 +6258,7 @@ function createAdvisorApp() {
     if (same && !unclear && A.lines.every((l, i) => l.icon && names[i] === l.name)) return;
     if (!same) past = sameStone && total(r) ? [...past, copy(A)] : [];
     const icons = ADR.icons(cv, r.frame);
-    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], icon: icons[i], rolls: l.rolls, wins: l.wins, marks: l.marks ?? orderFor({ ...l, marks: sameStone ? A.lines[i].marks : '' }) })) };
+    unclear = ''; A = { q: r.q, want: sameStone ? A.want : [0, 0, 0], lines: r.lines.map((l, i) => ({ name: names[i], icon: icons[i], rolls: l.rolls, wins: l.wins, marks: l.marks ?? orderFor({ ...l, marks: sameStone ? A.lines[i].marks : '' }) })) };
     changed();
   }
   const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
