@@ -135,7 +135,7 @@ body::after{
   transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease;
 }
 .seg-btn:active{ transform: translateY(1px); }
-.seg-btn.active{
+.seg-btn.active, .onoff input:checked ~ .segmented [data-set="on"], .onoff input:not(:checked) ~ .segmented [data-set="off"]{
   background:var(--blue);
   color:#041a16;
   border-color:transparent;
@@ -557,7 +557,10 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot
 .ss-row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .ss-tight{ gap:6px; }
 .ss-sm{ padding:6px 10px !important; font-size:13px; }
-.ss-check{ display:inline-flex; align-items:center; gap:8px; margin-top:10px; color:#b9c9d8; font-size:13px; cursor:pointer; }
+.onoff{ position:relative; margin-top:12px; }
+.ad-pick.onoff .ss-label{ min-width:150px; cursor:pointer; }
+.onoff input{ position:absolute; opacity:0; width:1px; height:1px; pointer-events:none; }
+.onoff input:focus-visible ~ .segmented{ outline:2px solid var(--blue); outline-offset:2px; }
 .ss-note{ margin-top:10px; background:var(--panel-2); border-left:3px solid #F1C40F; border-radius:10px; padding:10px 12px; color:#cfe0ee; font-size:13px; line-height:1.5; }
 .ss-stage{ position:relative; margin-top:12px; min-height:140px; display:flex; align-items:center; justify-content:center; background:var(--panel-2); border-radius:12px; border:1px dashed rgba(255,255,255,.10); overflow:hidden; }
 .ss-stage.ss-drop{ border-color:var(--blue); }
@@ -736,6 +739,23 @@ const HOW_KEY = 'harpagia-how-';
 // where a tool's picture comes from; the shared bar already says when it is live
 function showSource(el, text){ el.textContent = text; el.hidden = text === 'Live'; }
 function howOpen(id){ try { return localStorage.getItem(HOW_KEY + id) === 'closed' ? '' : ' open'; } catch { return ' open'; } }
+// An On/Off toggle. A hidden checkbox holds the state, so callers use its checked property and change event.
+function onOff(id, label, attrs = ''){
+  return `<div class="ad-pick onoff"${attrs}>
+          <label class="ss-label" for="${id}">${label}</label>
+          <input type="checkbox" role="switch" id="${id}">
+          <span class="segmented" aria-hidden="true">
+            <button class="seg-btn" type="button" tabindex="-1" data-set="on">On</button>
+            <button class="seg-btn" type="button" tabindex="-1" data-set="off">Off</button>
+          </span>
+        </div>`;
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('.onoff [data-set]');
+  if (!btn) return;
+  const input = btn.closest('.onoff').querySelector('input');
+  if (input.checked !== (btn.dataset.set === 'on')) input.click();
+});
 // 'toggle' doesn't bubble, so listen in the capture phase
 document.addEventListener('toggle', (e) => {
   const id = e.target.dataset && e.target.dataset.how;
@@ -2333,6 +2353,7 @@ function initEngine(){
   const quickResizeGroup = document.getElementById('quickResizeGroup');
   const btnResetRounds = document.getElementById('btnResetRounds');
   const chkArrows = document.getElementById('chkArrows');
+  chkArrows.checked = true;
   try { chkArrows.checked = localStorage.getItem('harpagia-zen-arrows') !== 'off'; } catch {}
   chkArrows.addEventListener('change', ()=>{ try { localStorage.setItem('harpagia-zen-arrows', chkArrows.checked ? 'on' : 'off'); } catch {} });
 
@@ -3416,8 +3437,8 @@ async function zenInit(root) {
         <button class="btn btn-primary ss-sm scan-swap" id="btnDoneEdit" type="button" disabled>Done</button>
         <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board Area</button>
         <button class="btn btn-ghost ss-sm scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
-        <label class="ss-check" style="margin:0 0 0 6px"><input type="checkbox" id="chkArrows" checked> Show arrow to the next tile</label>
       </div>
+      ${onOff('chkArrows', 'Arrow to next tile')}
       <div class="ss-note scan-resize" id="quickResizeGroup" style="display:none">
         <span>Drag the box around the tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
         <span class="ss-row ss-tight">Resize by 10px:
@@ -3448,7 +3469,7 @@ async function zenInit(root) {
               <input id="inpInputTimeout" class="input" type="number" min="0" max="3600000" step="250" /></label>
           </div>
           <div>
-            <label class="ss-check" style="margin:0 0 12px"><input id="chkDiagnostics" type="checkbox"> Show diagnostics overlay</label>
+            ${onOff('chkDiagnostics', 'Diagnostics overlay', ' style="margin:0 0 12px"')}
             <div class="ss-row ss-tight">
               <button class="btn btn-ghost ss-sm" id="btnAggressive" type="button">Aggressive Preset</button>
               <button class="btn btn-ghost ss-sm" id="btnRestoreDefaults" type="button">Restore Defaults</button>
@@ -4221,7 +4242,7 @@ async function schoolRecInit(root){
       <div class="sub-title">Troubleshooting</div>
       <ul>
         <li><strong>The board isn't found:</strong> press <strong>Set Board Area</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box. <strong>Clear Board Area</strong> goes back to finding it automatically.</li>
-        <li><strong>Tiles show as unclear:</strong> open <strong>Advanced Settings</strong>, turn on the diagnostics overlay and raise the tolerance a little.</li>
+        <li><strong>Tiles show as unclear:</strong> open <strong>Advanced Settings</strong>, turn on <strong>Diagnostics overlay</strong> and raise the tolerance a little.</li>
         <li><strong>Colors look off (HDR or heavy compression):</strong> change the match mode to Hue.</li>
         <li><strong>Still stuck:</strong> try Chrome, Edge or Brave.</li>
       </ul>
@@ -4265,7 +4286,7 @@ async function schoolRecInit(root){
               <input id="srInpStable" class="input" type="number" min="1" max="30" step="1" /></label>
           </div>
           <div>
-            <label class="ss-check" style="margin:0 0 12px"><input id="srChkDiagnostics" type="checkbox"> Show diagnostics overlay (what each tile was read as)</label>
+            ${onOff('srChkDiagnostics', 'Diagnostics overlay', ' style="margin:0 0 12px" title="Shows what each tile was read as"')}
             <div><button class="btn btn-ghost ss-sm" id="srBtnRestoreDefaults" type="button">Restore Defaults</button></div>
           </div>
         </div>
@@ -4946,13 +4967,13 @@ const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open
         <button class="btn btn-ghost shot-open" id="ssOpen" type="button">Open Screenshots</button>
         <input type="file" id="ssFile" accept="image/*" multiple hidden>
       </div>
-      <label class="ss-check" id="ssAutoWrap" hidden><input type="checkbox" id="ssAuto"> Add new pages automatically as I flip through them</label>
       <div class="ss-row ss-tight" style="margin-top:10px">
         <button class="btn btn-ghost ss-sm" id="ssSetInv" type="button">Set Inventory Area</button>
         <button class="btn btn-ghost ss-sm" id="ssSetEq" type="button">Set Equipped Area</button>
         <button class="btn btn-ghost ss-sm" id="ssClearAreas" type="button" hidden>Clear Areas</button>
-        <label class="ss-check" style="margin:0 0 0 6px"><input type="checkbox" id="ssZoom"> Zoom to inventory</label>
       </div>
+      ${onOff('ssAuto', 'Auto-add new pages', ' id="ssAutoWrap" title="Adds each new page as you flip through them" hidden')}
+      ${onOff('ssZoom', 'Zoom to inventory')}
       <div class="ss-note" id="ssRescanNote" hidden></div>
       <div class="ss-note" id="ssNote" hidden></div>
       <div class="ss-stage" id="ssStage">
