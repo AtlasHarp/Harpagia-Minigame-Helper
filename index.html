@@ -6015,7 +6015,7 @@ async function advisorInit(root) {
       <ul>
         <li>The numbers are successes on your three affixes, in any order unless you choose. Both targets also need 4 or fewer on the curse.</li>
         <li><strong>9/6/3, then 6/6/6:</strong> tries for 9/6/3 and switches to 6/6/6 if that becomes impossible. A new soulstone reaches 9/6/3 about 3.9% of the time.</li>
-        <li><strong>Choosing affixes:</strong> under 9/6/3, pick the affix that should get the 9, the 6 or the 3. <strong>Any</strong> leaves it open. Asking for a set order makes 9/6/3 less likely.</li>
+        <li><strong>Affix priorities (optional):</strong> under 9/6/3, pick the affix that should get the 9, the 6 or the 3. <strong>Any</strong> leaves it open. Asking for a set order makes 9/6/3 less likely.</li>
         <li><strong>6/6/6 only:</strong> a new soulstone reaches it about 13.3% of the time.</li>
       </ul>
       <div class="sub-title">If a Reading Looks Wrong</div>
@@ -6048,9 +6048,9 @@ async function advisorInit(root) {
         <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
       </div>
       <div class="ad-order" id="adOrder">
-        <div class="ss-label" id="adOrderLabel">Which affix gets the 9, the 6 and the 3?</div>
+        <div class="ss-label" id="adOrderLabel">Do you want to set affix priorities? (Optional)</div>
         <div id="adWant" class="ad-want" role="group" aria-labelledby="adOrderLabel"></div>
-        <div class="ss-note"><strong>Choosing affixes makes 9/6/3 much rarer.</strong> On a new soulstone, the chance is about 3.9% (1 in 25) in any order, 1.6–2.0% with one affix chosen, and only 1.1% (1 in 91) with all three chosen.</div>
+        <div class="ss-note"><strong>Setting priorities makes 9/6/3 much rarer.</strong> On a new soulstone, the chance is about 3.9% (1 in 25) in any order, 1.6–2.0% with one priority set, and only 1.1% (1 in 91) with all three set.</div>
       </div>
       <div class="ad-colors">
         <span class="ss-label" id="adColorsLabel">Gem colors</span>
