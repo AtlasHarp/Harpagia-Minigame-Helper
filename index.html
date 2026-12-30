@@ -606,6 +606,15 @@ body::after{
 .sv-keep{ display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.12); background:var(--panel-2); color:#9eb6c8; border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
 .sv-keep.is-on{ border-color:#49D08C; background:rgba(73,208,140,.15); color:#e6fff2; }
 .sv-better{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; color:#9eb6c8; font-size:12px; }
+.ad-result{ margin-top:14px; padding:14px 16px; border-radius:12px; background:var(--panel-2); border-left:4px solid #9eb6c8; }
+.ad-result.is-go, .ad-result.is-good{ border-color:#49D08C; } .ad-result.is-bad{ border-color:var(--red); } .ad-result.is-warn{ border-color:#F1C40F; }
+.ad-head{ font-size:24px; font-weight:900; color:#EAF2F8; } .ad-text{ color:#cfe0ee; font-size:14px; line-height:1.5; margin:4px 0 8px; }
+.ad-rate{ display:flex; align-items:center; gap:8px; color:#9eb6c8; font-size:13px; font-weight:800; }
+.ad-line{ display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap; padding:10px 12px; margin-top:8px; border:1px solid rgba(255,255,255,.07); border-radius:12px; background:var(--panel-2); color:#9eb6c8; }
+.ad-line.is-next{ border-color:#49D08C; background:rgba(73,208,140,.1); }
+.ad-name{ display:flex; align-items:center; gap:8px; width:190px; font-weight:800; color:#cfe0ee; }
+.ad-dia{ display:flex; gap:8px; flex:1 1 180px; } .ad-dia i{ width:11px; height:11px; transform:rotate(45deg); background:#5d6d7a; }
+.ad-dia i.w{ background:#49D08C; } .ad-dia i.f{ background:var(--red); }
 #svResults > .sub-title{ margin:16px 0 8px; }
 .ss-fold{ margin-top:12px; } .sv-item .ss-fold{ margin:6px 4px 4px; }
 .ss-fold > summary{ cursor:pointer; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#9eb6c8; margin-bottom:8px; }
@@ -661,6 +670,7 @@ body::after{
           <button class="seg-btn" data-view="diamond" aria-pressed="false">Diamond EV</button>
           <button class="seg-btn" data-view="souls" aria-pressed="false">Soulstone Builds</button>
           <button class="seg-btn" data-view="salvage" aria-pressed="false">Salvage</button>
+          <button class="seg-btn" data-view="advisor" aria-pressed="false">Soulstone Advisor</button>
         </nav>
       </div>
     </header>
@@ -675,6 +685,7 @@ body::after{
         <a href="#" data-jump="diamond">Diamond EV</a>
         <a href="#" data-jump="souls">Soulstone Builds</a>
         <a href="#" data-jump="salvage">Salvage</a>
+        <a href="#" data-jump="advisor">Soulstone Advisor</a>
       </div>
       <div>© 2026 Harpagia Helper — fan-made utility</div>
     </footer>
@@ -4293,7 +4304,7 @@ const SSR = (() => {
     return best;
   }
 
-  return { nccBest, textGlyphs, plainSlots, fitSlots, slotsBox, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
+  return { nccBest, glyphVec, textGlyphs, plainSlots, fitSlots, slotsBox, occupied, GW, GH, readCardNumbers, N, CS, CENS, TS, CTS, detectTiles, cornerColours, normTile, cornerCrop, centreCrop, innerOf, rank, spread, hsvName };
 })();
 
 // === souls/engine ===
@@ -5628,6 +5639,508 @@ async function createSoulsApp(root, salvage = false) {
   };
 }
 
+// === advisor/engine ===
+// Soulstone Advisor: the best line to roll next. Runs in a worker, so it can't use anything outside itself.
+// A line is (rolls left, successes). The three affixes are interchangeable, so only sorted triples are stored.
+function advisorWorker() {
+  const ROLLS = 10, CURSE_MAX = 4, RATES = [0.25, 0.35, 0.45, 0.55, 0.65, 0.75];
+  const rank3 = (a, b, c) => {
+    let t; if (a > b) { t = a; a = b; b = t; } if (b > c) { t = b; b = c; c = t; } if (a > b) { t = a; a = b; b = t; }
+    return c * (c + 1) * (c + 2) / 6 + b * (b + 1) / 2 + a;
+  };
+  // ordered by rolls left, so a roll always leads to an earlier, already solved state
+  function lineStates(ok) {
+    const at = new Int16Array(121).fill(-1), left = [], won = [], hit = [], miss = [];
+    for (let r = 0; r <= ROLLS; r++) for (let s = 0; s + r <= ROLLS; s++) if (ok(r, s)) { at[r * 11 + s] = left.length; left.push(r); won.push(s); }
+    for (let i = 0; i < left.length; i++) {
+      hit.push(left[i] ? at[(left[i] - 1) * 11 + won[i] + 1] : -1);
+      miss.push(left[i] ? at[(left[i] - 1) * 11 + won[i]] : -1);
+    }
+    return { n: left.length, at, left, won, hit, miss };
+  }
+  const reaches = (a, b, c, goal) => { const v = [a, b, c].sort((x, y) => y - x); return v[0] >= goal[0] && v[1] >= goal[1] && v[2] >= goal[2]; };
+
+  function solve(goal) {
+    const A = lineStates((r, s) => s + r >= goal[2]), C = lineStates((r, s) => s <= CURSE_MAX), nc = C.n;
+    const V = new Float32Array(A.n * (A.n + 1) * (A.n + 2) / 6 * nc * 6);
+    let o = 0;
+    for (let k = 0; k < A.n; k++) for (let j = 0; j <= k; j++) for (let i = 0; i <= j; i++, o += nc * 6) {
+      if (!reaches(A.won[i] + A.left[i], A.won[j] + A.left[j], A.won[k] + A.left[k], goal)) continue;
+      const tri = [i, j, k], hit = [], miss = [];
+      tri.forEach((x, n) => {
+        if (!A.left[x]) return;
+        const y = tri[(n + 1) % 3], z = tri[(n + 2) % 3];
+        hit.push(A.hit[x] < 0 ? -1 : rank3(A.hit[x], y, z) * nc * 6);
+        miss.push(A.miss[x] < 0 ? -1 : rank3(A.miss[x], y, z) * nc * 6);
+      });
+      for (let c = 0; c < nc; c++) for (let q = 0; q < 6; q++) {
+        const up = q ? q - 1 : 0, down = q < 5 ? q + 1 : 5, p = RATES[q];
+        let best = hit.length || C.left[c] ? 0 : 1;
+        for (let m = 0; m < hit.length; m++) {
+          const v = (hit[m] < 0 ? 0 : p * V[hit[m] + c * 6 + up]) + (miss[m] < 0 ? 0 : (1 - p) * V[miss[m] + c * 6 + down]);
+          if (v > best) best = v;
+        }
+        if (C.left[c]) {
+          const v = (C.hit[c] < 0 ? 0 : p * V[o + C.hit[c] * 6 + up]) + (1 - p) * V[o + C.miss[c] * 6 + down];
+          if (v > best) best = v;
+        }
+        V[o + c * 6 + q] = best;
+      }
+    }
+    // lines: [{ rolls, wins }] with the curse last; q: index of the success rate
+    const value = (lines, q) => {
+      const x = lines.map((l, n) => (n < 3 ? A : C).at[(ROLLS - l.rolls) * 11 + l.wins]);
+      return x.some((i) => i < 0) ? 0 : V[(rank3(x[0], x[1], x[2]) * nc + x[3]) * 6 + q];
+    };
+    const roll = (lines, n, win) => lines.map((l, i) => (i === n ? { rolls: l.rolls + 1, wins: l.wins + win } : l));
+    return (lines, q) => {
+      const odds = lines.map((l, n) => (l.rolls >= ROLLS ? -1
+        : RATES[q] * value(roll(lines, n, 1), Math.max(0, q - 1)) + (1 - RATES[q]) * value(roll(lines, n, 0), Math.min(5, q + 1))));
+      return { win: value(lines, q), next: odds.indexOf(Math.max(...odds)), odds };
+    };
+  }
+
+  const solved = {};
+  self.onmessage = ({ data }) => {
+    if (data.solve) for (const goal of data.solve) { solved[goal.join('/')] = solve(goal); self.postMessage({ ready: goal.join('/') }); }
+    else self.postMessage({ id: data.id, answers: data.goals.map((g) => solved[g](data.lines, data.q)) });
+  };
+}
+
+// === advisor/reader ===
+// Reads the Enchantress > Soulstones screen. The four divider lines under the affixes are found first;
+// their spacing (P) and left and right ends place everything else, so the window size doesn't matter.
+const AD_ZERO = '0000fffff000000ffffff80004fffffffff008fff000fff80ffff000ffff8fff00000ffffff8000008fffff8000008fffff8000008fffff8000008fffff8000008fffff800000bffffff00000fff0fff00000fff0bfff004fffb08fffffffff000fffffffff00008fffff400|0.750';
+const ADR = (() => {
+  'use strict';
+  const ROLLS = 10, RATES = ['25', '35', '45', '55', '65', '75'], ALL = '0123456789'.split('');
+  const lum = (D, p) => D[p] * 0.3 + D[p + 1] * 0.59 + D[p + 2] * 0.11;
+
+  function findDividers(img) {
+    const { width: W, height: H, data: D } = img, runs = [];
+    const o = Math.max(3, Math.round(W * 0.007));
+    for (let y = o; y < H - o; y++) {
+      let start = -1, miss = 0, best = null;
+      for (let x = 0; x <= W; x++) {
+        let on = false;
+        if (x < W) { const v = lum(D, (y * W + x) * 4); on = v - lum(D, ((y - o) * W + x) * 4) > 12 && v - lum(D, ((y + o) * W + x) * 4) > 12; }
+        if (on) { if (start < 0) start = x; miss = 0; }
+        else if (start >= 0 && (++miss > 2 || x === W)) { const x1 = x - miss; if (!best || x1 - start > best.x1 - best.x0) best = { x0: start, x1, y }; start = -1; miss = 0; }
+      }
+      if (best && best.x1 - best.x0 > 120) {
+        const p = runs[runs.length - 1];
+        if (p && y - p.yEnd <= 2 && Math.abs(p.x0 - best.x0) < 8) { p.yEnd = y; if (best.x1 - best.x0 > p.x1 - p.x0) { p.x0 = best.x0; p.x1 = best.x1; } }
+        else runs.push({ ...best, yEnd: y });
+      }
+    }
+    runs.forEach((r) => { r.y = (r.y + r.yEnd) / 2; });
+    let found = null;
+    for (const a of runs) for (const b of runs) {
+      const P = b.y - a.y, w = a.x1 - a.x0;
+      if (P < w * 0.12 || P > w * 0.26) continue;
+      const near = (y) => runs.find((r) => Math.abs(r.y - y) < Math.max(1.6, P * 0.02) && Math.abs(r.x0 - a.x0) < w * 0.03 && Math.abs(r.x1 - a.x1) < w * 0.03);
+      const rows = [a, near(a.y + P), near(a.y + 2 * P), near(a.y + 3 * P)];
+      if (rows.every(Boolean) && (!found || w > found.x1 - found.x0)) found = { x0: a.x0, x1: a.x1, P: (rows[3].y - a.y) / 3, y: rows.map((r) => r.y) };
+    }
+    return found;
+  }
+
+  // Yellow characters in a rectangle, left to right, in pixels enlarged k times so that small text keeps its gaps.
+  // Shapes come from brightness because video stores colour at half the detail; colour only tells yellow from white.
+  function yellowGlyphs(img, x0, y0, x1, y1, k) {
+    const { width: W, data: D } = img; x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(W, Math.round(x1)); y1 = Math.min(img.height, Math.round(y1));
+    const sw = x1 - x0, sh = y1 - y0; if (sw < 4 || sh < 4) return [];
+    const li = new Float32Array(sw * sh), yl = new Float32Array(sw * sh); let top = 0, low = 255;
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const p = ((y0 + y) * W + x0 + x) * 4, v = lum(D, p); li[y * sw + x] = v; yl[y * sw + x] = Math.min(D[p], D[p + 1]) - D[p + 2]; if (v > top) top = v; if (v < low) low = v; }
+    if (top - low < 50) return [];
+    const w = (sw - 1) * k, h = (sh - 1) * k, cut = low + (top - low) * 0.52, m = new Uint8Array(w * h), cols = new Array(w).fill(0);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = Math.floor(x / k), j = Math.floor(y / k), u = x / k - i, v = y / k - j, o = j * sw + i;
+      if ((li[o] * (1 - u) + li[o + 1] * u) * (1 - v) + (li[o + sw] * (1 - u) + li[o + sw + 1] * u) * v > cut) { m[y * w + x] = 1; cols[x]++; }
+    }
+    const out = [];
+    for (let x = 0, s = -1; x <= w; x++) {
+      if (x < w && cols[x]) { if (s < 0) s = x; continue; }
+      if (s < 0) continue;
+      let t = h, b = -1, yellow = 0, n = 0;
+      for (let y = 0; y < h; y++) for (let i = s; i < x; i++) if (m[y * w + i]) { if (y < t) t = y; b = y; yellow += yl[Math.floor(y / k) * sw + Math.floor(i / k)]; n++; }
+      if (yellow / n > 25) out.push({ x0: s, x1: x - 1, t, b });
+      s = -1;
+    }
+    out.forEach((g) => { g.vec = () => SSR.glyphVec(m, w, g.x0, g.t, g.x1, g.b); });
+    out.split = (g) => {      // for two characters that touch: cuts at the thinnest column near the middle
+      const q = (g.x1 - g.x0) / 4; let at = 0;
+      for (let x = Math.ceil(g.x0 + q); x <= g.x1 - q; x++) if (!at || cols[x] < cols[at]) at = x;
+      const half = (a, b) => ({ x0: a, x1: b, t: g.t, b: g.b, vec: () => SSR.glyphVec(m, w, a, g.t, b, g.b) });
+      return [half(g.x0, at - 1), half(at, g.x1)];
+    };
+    return out;
+  }
+
+  let digits = null;
+  function digit(g, allowed) {
+    if (!digits) digits = Object.fromEntries(Object.entries({ ...SS_DIGITS, 0: AD_ZERO }).map(([k, s]) => { const [hex, a] = s.split('|'); return [k, { v: Float32Array.from(hex, (c) => parseInt(c, 16) / 15), a: +a }]; }));
+    const { v, aspect } = g.vec(); let best = { d: 9 }, next = 9;
+    for (const c of allowed) { const t = digits[c]; let d = Math.abs(aspect - t.a) * 0.5; for (let i = 0; i < v.length; i++) d += Math.abs(v[i] - t.v[i]) / v.length; if (d < best.d) { next = best.d; best = { c, d }; } else if (d < next) next = d; }
+    return { ...best, sure: best.d < 0.33 && next - best.d > 0.025 };
+  }
+
+  const zoom = (f) => Math.max(1, Math.ceil(330 / f.P));
+  function readRate(img, f) {
+    const k = zoom(f), y = f.y[0] - 1.14 * f.P, gl = yellowGlyphs(img, f.x1 - 0.95 * f.P, y - 0.13 * f.P, f.x1, y + 0.13 * f.P, k), U = f.P * k;
+    if (!gl.length) return null;
+    // the % sign is about as wide as a digit and a half, and may arrive in pieces
+    const right = gl[gl.length - 1].x1; let num = gl.filter((g) => g.x1 < right - 0.12 * U);
+    if (num.length && num[num.length - 1].x1 - num[num.length - 1].x0 > 0.13 * U) num = [...num.slice(0, -1), ...gl.split(num[num.length - 1])];
+    if (num.length < 2) return null;
+    const [a, b] = num.slice(-2), tens = digit(a, ['2', '3', '4', '5', '6', '7']), ones = digit(b, ALL);
+    const i = ones.c === '5' && tens.sure && ones.sure ? RATES.indexOf(tens.c + '5') : -1;
+    return i < 0 ? null : i;
+  }
+
+  function readWins(img, f, y) {
+    const all = yellowGlyphs(img, f.x0 + 0.62 * f.P, y - 0.88 * f.P, f.x0 + 3.95 * f.P, y - 0.62 * f.P, zoom(f));
+    if (!all.length) return null;
+    // "+7", or "+10", the only wider one; at small sizes the characters can touch
+    const U = f.P * zoom(f), end = all[all.length - 1].x1, gl = all.filter((g) => g.x0 > end - 0.42 * U), width = end - gl[0].x0;
+    if (width < 0.14 * U) return null;
+    if (width > 0.27 * U) return digit(gl[gl.length - 1], ALL).c === '0' ? ROLLS : null;
+    const d = digit(gl.length > 1 ? gl[gl.length - 1] : all.split(gl[0])[1], ALL);
+    return d.sure ? +d.c : null;
+  }
+
+  // unrolled diamonds are plain mid grey; any other look counts as rolled
+  function readDiamonds(img, f, y) {
+    const { width: W, data: D } = img, r = Math.max(1, Math.round(f.P * 0.045)), seen = [];
+    for (let i = 0; i < ROLLS; i++) {
+      const cx = Math.round(f.x0 + (0.138 + 0.3412 * i) * f.P), cy = Math.round(y - 0.246 * f.P); let R = 0, G = 0, B = 0, n = 0;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (Math.abs(dx) + Math.abs(dy) > r) continue; const p = ((cy + dy) * W + cx + dx) * 4; R += D[p]; G += D[p + 1]; B += D[p + 2]; n++; }
+      R /= n; G /= n; B /= n;
+      const v = (R + G + B) / 3, chroma = Math.max(R, G, B) - Math.min(R, G, B);
+      seen.push({ rgb: [R, G, B].map(Math.round), empty: chroma < 28 && v > 125 && v < 225 });
+    }
+    const rolls = seen.findIndex((s) => s.empty), n = rolls < 0 ? ROLLS : rolls;
+    return { rolls: seen.slice(n).every((s) => s.empty) ? n : null, seen };
+  }
+
+  let art = null;
+  async function loadArt() {
+    if (art) return;
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), list = [];
+    const all = [...SS_AFFIXES.map((n) => [n, SS_ICONS[n], 'aff']), ...Object.entries(SS_CURSE_ICONS).map(([n, s]) => [n + ' Curse', s, 'curse'])];
+    for (const [name, src, kind] of all) {
+      const im = new Image(); im.src = src; try { await im.decode(); } catch { continue; }
+      // affix art has the game's own size and padding; curse art fills its picture
+      for (const k of kind === 'aff' ? [0.94, 1, 1.06] : [20, 22, 24].map((n) => n / Math.max(im.naturalWidth, im.naturalHeight))) {
+        const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+        cv.width = w; cv.height = h; cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, w, h);
+        const alpha = cx.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (alpha[(y * w + x) * 4 + 3] > 100) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        cx.globalCompositeOperation = 'destination-over'; cx.fillStyle = '#2d3d4f'; cx.fillRect(0, 0, w, h); cx.globalCompositeOperation = 'source-over';
+        const tw = Math.min(26, x1 - x0 + 1), th = Math.min(26, y1 - y0 + 1), d = cx.getImageData(x0, y0, tw, th).data, px = new Uint8Array(tw * th * 3);
+        for (let i = 0; i < tw * th; i++) for (let c = 0; c < 3; c++) px[i * 3 + c] = d[i * 4 + c];
+        list.push({ name, kind, w: tw, h: th, px });
+      }
+    }
+    art = list;
+  }
+  const small = document.createElement('canvas'); small.width = small.height = 28;
+  function readName(cv, f, y, curse) {
+    if (!art) return null;
+    const cx = small.getContext('2d', { willReadFrequently: true }), s = 0.42 * f.P;
+    cx.imageSmoothingQuality = 'high'; cx.drawImage(cv, f.x0 + 0.228 * f.P - s / 2, y - 0.655 * f.P - s / 2, s, s, 0, 0, 28, 28);
+    const d = cx.getImageData(0, 0, 28, 28).data, px = new Uint8Array(28 * 28 * 3);
+    for (let i = 0; i < 28 * 28; i++) for (let c = 0; c < 3; c++) px[i * 3 + c] = d[i * 4 + c];
+    const r = SSR.rank(px, 28, art.filter((t) => t.kind === (curse ? 'curse' : 'aff')), true);
+    return { name: r[0].d < 26 && r[1].d - r[0].d > 4 ? r[0].name : null, top: r.slice(0, 2) };
+  }
+
+  // success rates that some order of these results can lead to, as bits
+  const reachable = (() => {
+    const memo = new Map();
+    return function go(wins, fails) {
+      if (!wins && !fails) return 32;
+      const key = wins * 100 + fails; if (memo.has(key)) return memo.get(key);
+      let out = 0;
+      if (wins) { const b = go(wins - 1, fails); out |= (b >> 1) | (b & 1); }
+      if (fails) { const b = go(wins, fails - 1); out |= ((b << 1) & 63) | (b & 32); }
+      memo.set(key, out); return out;
+    };
+  })();
+  function possible(lines, q) {
+    const wins = lines.reduce((s, l) => s + l.wins, 0), rolls = lines.reduce((s, l) => s + l.rolls, 0);
+    return !!(reachable(wins, rolls - wins) & (1 << q));
+  }
+
+  function read(cv) {
+    const img = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), f = findDividers(img);
+    if (!f) return { found: false };
+    const q = readRate(img, f), unclear = q === null ? ['the success rate'] : [];
+    const lines = f.y.map((y, i) => {
+      const dia = readDiamonds(img, f, y), wins = readWins(img, f, y), n = readName(cv, f, y, i === 3), ok = dia.rolls !== null && wins !== null && wins <= dia.rolls;
+      if (!ok) unclear.push((n && n.name) || (i === 3 ? 'the curse' : 'line ' + (i + 1)));
+      return { name: n && n.name, rolls: dia.rolls, wins, seen: dia.seen, match: n && n.top };
+    });
+    return { found: true, small: f.P < 78, frame: f, q, lines, unclear, fits: !!unclear.length || possible(lines, q) };
+  }
+  return { read, loadArt, possible, ROLLS };
+})();
+
+// === advisor/view ===
+const AD_KEY = 'harpagia-advisor-v1';
+let advisorApp = null;
+
+async function advisorInit(root) {
+  root.innerHTML = `
+    <h2 class="title tab-title">Soulstone Advisor</h2>
+
+    <details class="card sec-fold how-to" data-how="advisor"${howOpen('advisor')}>
+      <summary><span class="panel-title">How to Use</span></summary>
+      <ol>
+        <li>In the game, open the <strong>Enchantress</strong> and choose <strong>Soulstones</strong>.</li>
+        <li>Press <strong>Capture Window</strong> and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Your Soulstone</strong>.</li>
+        <li>Choose a <strong>Target</strong>.</li>
+        <li>Enchant the line shown under <strong>Next Roll</strong>. The advice updates after every roll.</li>
+      </ol>
+      <div class="sub-title">Targets</div>
+      <ul>
+        <li>The numbers are successes on your three affixes, in any order. Both targets also need 4 or fewer on the curse.</li>
+        <li><strong>9/6/3, then 6/6/6:</strong> tries for 9/6/3 and switches to 6/6/6 if that becomes impossible. A new soulstone reaches 9/6/3 about 3.9% of the time.</li>
+        <li><strong>6/6/6 only:</strong> a new soulstone reaches it about 13.3% of the time.</li>
+      </ul>
+      <div class="sub-title">If a Reading Looks Wrong</div>
+      <ul>
+        <li>Make the phone window larger and keep all four lines and the <strong>Success Rate</strong> in view.</li>
+        <li>Correct the numbers under <strong>Your Soulstone</strong>. Your correction stays until the screen changes.</li>
+      </ul>
+    </details>
+
+    <details class="card sec-fold" open>
+      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
+      <div class="ss-row">
+        <button class="btn btn-primary" id="adCapture" type="button">Capture Window</button>
+        <button class="btn btn-ghost" id="adStop" type="button" hidden>Stop Capture</button>
+        <button class="btn btn-ghost" id="adOpen" type="button">Open Screenshot</button>
+        <input type="file" id="adFile" accept="image/*" hidden>
+      </div>
+      <div class="ss-note" id="adNote" role="status" hidden></div>
+      <div class="ss-stage" id="adStage">
+        <canvas id="adView" hidden aria-label="Screen preview"></canvas>
+        <div class="ss-empty" id="adEmpty">Paste or drop a screenshot of the Enchantress screen here, or capture your mirrored phone window.</div>
+        <video id="adVideo" muted playsinline autoplay></video>
+      </div>
+    </details>
+
+    <section class="card">
+      <div class="sec-head"><div class="panel-title">Next Roll</div></div>
+      <div class="segmented" role="group" aria-label="Target">
+        <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
+        <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
+      </div>
+      <div id="adResult" class="ad-result" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="sec-head">
+        <div class="panel-title">Your Soulstone</div>
+        <label class="ad-rate">Success rate <select id="adRate" class="select-zen ss-select">${[25, 35, 45, 55, 65, 75].map((r, i) => `<option value="${i}">${r}%</option>`).join('')}</select></label>
+      </div>
+      <div id="adLines"></div>
+      <div class="ss-row" style="margin-top:12px">
+        <button class="btn btn-ghost ss-sm" id="adUndo" type="button">Undo</button>
+        <button class="btn btn-ghost ss-sm" id="adReset" type="button">New Soulstone</button>
+      </div>
+    </section>
+  `;
+  const page = root.firstElementChild;
+  await ADR.loadArt();
+  if (page.isConnected) advisorApp = createAdvisorApp();
+}
+
+function advisorDestroy() {
+  if (advisorApp) advisorApp.destroy();
+  advisorApp = null;
+}
+
+function createAdvisorApp() {
+  const $ = (id) => document.getElementById(id), GOALS = { 963: [9, 6, 3], 666: [6, 6, 6] };
+  const cleanups = [], on = (t, ev, fn) => { t.addEventListener(ev, fn); cleanups.push(() => t.removeEventListener(ev, fn)); };
+  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, rolls: 0, wins: 0 })) });
+  const copy = (s) => ({ q: s.q, lines: s.lines.map((l) => ({ ...l })) });
+  const sig = (s) => s.q + '|' + s.lines.map((l) => `${l.wins}/${l.rolls}`).join('|');
+  const total = (s) => s.lines.reduce((n, l) => n + l.rolls, 0);
+  const label = (i) => A.lines[i].name || (i === 3 ? 'Curse' : 'Affix ' + (i + 1));
+  let A = fresh(), goal = '963', past = [], unclear = '', heldSig = null, answer = null, alive = true;
+  try {
+    const d = JSON.parse(localStorage.getItem(AD_KEY));
+    if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy(d); if (GOALS[d.goal]) goal = d.goal; }
+  } catch {}
+  const save = () => { try { localStorage.setItem(AD_KEY, JSON.stringify({ ...A, goal })); } catch {} };
+
+  // ---------- solver ----------
+  const ready = new Set(); let askId = 0, solverError = false;
+  const url = URL.createObjectURL(new Blob([`(${advisorWorker})()`], { type: 'text/javascript' })), worker = new Worker(url);
+  worker.onmessage = ({ data }) => {
+    if (data.ready) { ready.add(data.ready); ask(); }
+    else if (data.id === askId) { answer = data.answers; renderResult(); }
+  };
+  worker.onerror = () => { solverError = true; renderResult(); };
+  worker.postMessage({ solve: [GOALS[666], GOALS[963]] });
+  function ask() {
+    askId++; answer = null;
+    const goals = goal === '963' ? ['9/6/3', '6/6/6'] : ['6/6/6'];
+    if (goals.every((g) => ready.has(g))) worker.postMessage({ id: askId, goals, lines: A.lines.map(({ rolls, wins }) => ({ rolls, wins })), q: A.q });
+    else renderResult();
+  }
+
+  // ---------- advice ----------
+  const met = (g) => { const w = A.lines.slice(0, 3).map((l) => l.wins).sort((a, b) => b - a); return A.lines[3].wins <= 4 && GOALS[g].every((n, i) => w[i] >= n); };
+  function advice() {
+    if (unclear) return { kind: 'warn', head: 'No advice yet', text: unclear };
+    if (!ADR.possible(A.lines, A.q)) return { kind: 'warn', head: 'No advice yet', text: 'These results can’t lead to this success rate. Check the numbers under Your Soulstone.' };
+    const targets = goal === '963' ? ['963', '666'] : ['666'], done = total(A) === 40, name = (g) => GOALS[g].join('/');
+    const hit = targets.find(met);
+    if (done) return hit ? { kind: 'good', head: `${name(hit)} reached`, text: 'Every roll is used.' } : { kind: 'bad', head: 'Target missed', text: 'Every roll is used.' };
+    if (solverError) return { kind: 'warn', head: 'The odds could not be worked out', text: 'Reload the page to try again.' };
+    if (!answer) return { kind: '', head: 'Working out the odds…', text: '' };
+    const i = answer.findIndex((a) => a.win > 0);
+    if (i < 0) return { kind: 'bad', head: 'Target out of reach', text: `${targets.map(name).join(' and ')} can no longer be reached with this soulstone.` };
+    const a = answer[i], g = targets[i], pct = (a.win * 100).toFixed(a.win < 0.1 ? 2 : 1) + '%';
+    const text = met(g) ? `${name(g)} is met so far. Chance of still having it after every roll: ${pct}.`
+      : `${i ? '9/6/3 is out of reach, so this aims for 6/6/6. ' : ''}Chance of ${name(g)}: ${pct}.`;
+    return { kind: 'go', head: `Enchant ${label(a.next)}`, text, next: a.next, win: a.win };
+  }
+  function renderResult() {
+    if (!alive) return;
+    const r = advice(), box = $('adResult');
+    box.className = 'ad-result' + (r.kind ? ' is-' + r.kind : '');
+    box.innerHTML = '<div class="ad-head"></div><div class="ad-text"></div>' + (r.win ? `<div class="ss-bar"><i style="display:block;height:100%;background:#49D08C;width:${r.win * 100}%"></i></div>` : '');
+    box.children[0].textContent = r.head; box.children[1].textContent = r.text;
+    document.querySelectorAll('#adLines .ad-line').forEach((el, i) => el.classList.toggle('is-next', i === r.next));
+    document.querySelectorAll('[data-goal]').forEach((b) => { const sel = b.dataset.goal === goal; b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel); });
+    nextLine = r.next; drawPreview();
+  }
+  function renderLines() {
+    const opts = (max, v) => Array.from({ length: max + 1 }, (_, n) => `<option${n === v ? ' selected' : ''}>${n}</option>`).join('');
+    $('adLines').innerHTML = A.lines.map((l, i) => {
+      const src = i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name], n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
+      return `<div class="ad-line">
+        <div class="ad-name">${src ? `<img class="ss-ic" src="${src}" alt="">` : ''}<span>${n}</span></div>
+        <div class="ad-dia" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${k < l.wins ? 'w' : k < l.rolls ? 'f' : ''}"></i>`).join('')}</div>
+        <div class="ss-row ss-tight">
+          <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="1" aria-label="${n}: add a success"${full}>Success</button>
+          <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="0" aria-label="${n}: add a fail"${full}>Fail</button>
+          <select class="select-zen ss-select" data-set="wins" data-line="${i}" aria-label="${n}: successes">${opts(ADR.ROLLS, l.wins)}</select><span>of</span>
+          <select class="select-zen ss-select" data-set="rolls" data-line="${i}" aria-label="${n}: rolls used">${opts(ADR.ROLLS, l.rolls)}</select>
+        </div></div>`;
+    }).join('');
+    $('adRate').value = A.q; $('adUndo').disabled = !past.length;
+  }
+  function changed() { save(); renderLines(); ask(); }
+  // a correction by hand holds until the screen shows something else
+  function byHand(fn) { past.push(copy(A)); fn(); heldSig = seenSig; unclear = ''; note(''); changed(); }
+
+  on($('adLines'), 'click', (e) => {
+    const b = e.target.closest('[data-roll]'); if (!b) return;
+    const i = +b.dataset.roll, win = +b.dataset.win;
+    byHand(() => { A.lines[i].rolls++; A.lines[i].wins += win; A.q = Math.max(0, Math.min(5, A.q + (win ? -1 : 1))); });
+    const again = document.querySelector(`[data-roll="${i}"][data-win="${win}"]`); if (again) again.focus();
+  });
+  on($('adLines'), 'change', (e) => {
+    const t = e.target; if (!t.dataset.set) return;
+    byHand(() => {
+      const l = A.lines[+t.dataset.line]; l[t.dataset.set] = +t.value;
+      if (l.wins > l.rolls) { if (t.dataset.set === 'wins') l.rolls = l.wins; else l.wins = l.rolls; }
+    });
+  });
+  on($('adRate'), 'change', (e) => byHand(() => { A.q = +e.target.value; }));
+  on($('adUndo'), 'click', () => { if (!past.length) return; A = past.pop(); heldSig = seenSig; unclear = ''; note(''); changed(); });
+  on($('adReset'), 'click', () => { byHand(() => { A = fresh(); }); heldSig = null; });
+  document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); ask(); }));
+
+  // ---------- reading ----------
+  const video = $('adVideo'), view = $('adView');
+  let stream = null, timer = 0, shown = null, frame = null, nextLine, lastSig = null, seenSig = null, steady = 0;
+  function note(t) { $('adNote').textContent = t; $('adNote').hidden = !t; }
+  function drawPreview() {
+    if (!shown) return;
+    const f = frame, x = f ? Math.max(0, f.x0 - 0.1 * f.P) : 0, y = f ? Math.max(0, f.y[0] - 1.35 * f.P) : 0;
+    const w = f ? Math.min(shown.width - x, f.x1 - f.x0 + 0.2 * f.P) : shown.width, h = f ? Math.min(shown.height - y, 4.45 * f.P) : shown.height;
+    const k = Math.min(1, 560 / w, 480 / h), cx = view.getContext('2d');
+    view.width = Math.round(w * k); view.height = Math.round(h * k); view.hidden = false; $('adEmpty').hidden = true;
+    cx.drawImage(shown, x, y, w, h, 0, 0, view.width, view.height);
+    if (f && nextLine >= 0) { cx.strokeStyle = '#49D08C'; cx.lineWidth = 3; cx.strokeRect(2, (f.y[nextLine] - 0.94 * f.P - y) * k, view.width - 4, 0.9 * f.P * k); }
+  }
+  function block(why) { if (unclear !== why) { unclear = why; renderResult(); } }
+  function take(cv, live) {
+    const r = ADR.read(cv); shown = cv; frame = r.found ? r.frame : null; drawPreview();
+    if (!r.found) {
+      steady = 0; lastSig = null;
+      note(live ? 'The Enchantress screen isn’t in view. The advice below is for the last rolls that were read.' : 'The Enchantress screen wasn’t found in that picture. Show the Soulstones page with all four lines in view.');
+      return;
+    }
+    const s = r.unclear.length || r.small || !r.fits ? '?' + r.small + r.unclear + (r.fits ? '' : sig(r)) : sig(r);
+    steady = s === lastSig ? steady + 1 : 0; lastSig = s;
+    if (live && steady < (s[0] === '?' ? 3 : 1)) return;       // skip frames caught mid-animation
+    if (s === heldSig) return;
+    heldSig = null; seenSig = s;
+    if (r.small) { note(''); block('The phone window is too small to read reliably. Make it larger.'); return; }
+    if (r.unclear.length) { note(''); block(`Couldn’t read ${r.unclear.join(', ')}. Correct it under Your Soulstone, or show the screen again.`); return; }
+    if (!r.fits) { note(''); block('The results and the success rate on the screen don’t fit together, so something was misread. Correct it under Your Soulstone, or show the screen again.'); return; }
+    const sameStone = r.lines.every((l, i) => !l.name || !A.lines[i].name || l.name === A.lines[i].name), more = total(r) - total(A);
+    if (live && sameStone && total(r) && r.lines.some((l, i) => l.rolls < A.lines[i].rolls || l.wins < A.lines[i].wins)) {
+      note(''); block('This screen shows fewer rolls than before. If it’s a different soulstone, press New Soulstone.'); return;
+    }
+    const names = r.lines.map((l, i) => l.name || (sameStone ? A.lines[i].name : null)), same = sig(r) === sig(A);
+    note(live && sameStone && total(A) && more > 1 ? `${more} rolls were added at once. Check that they match the game.` : same ? $('adNote').textContent.startsWith('The Ench') ? '' : $('adNote').textContent : '');
+    if (same && !unclear && names.every((n, i) => n === A.lines[i].name)) return;
+    if (!same) past = sameStone && total(r) ? [...past, copy(A)] : [];
+    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], rolls: l.rolls, wins: l.wins })) };
+    changed();
+  }
+  const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
+  function stop() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null; clearInterval(timer); video.srcObject = null;
+    $('adStop').hidden = true; $('adCapture').textContent = 'Capture Window'; $('adSrc').textContent = 'No screen yet';
+  }
+  async function capture() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { note('Screen capture is not available in this browser. Open or paste a screenshot instead.'); return; }
+    let s;
+    try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 4096 }, height: { max: 4096 } }, audio: false }); }
+    catch { if (alive) note('Capture did not start. Press Capture Window again and pick your mirrored phone window. On a Mac the browser may need Screen Recording permission (System Settings → Privacy & Security).'); return; }
+    if (!alive) { s.getTracks().forEach((t) => t.stop()); return; }
+    stop(); note(''); stream = s; video.srcObject = s; lastSig = heldSig = null;
+    const track = s.getVideoTracks()[0]; if ('contentHint' in track) track.contentHint = 'detail';
+    track.addEventListener('ended', () => { if (stream === s) stop(); });
+    try { await video.play(); } catch {}
+    if (stream !== s) return;
+    $('adStop').hidden = false; $('adCapture').textContent = 'Change Window'; $('adSrc').textContent = 'Live';
+    timer = setInterval(() => { if (video.videoWidth) take(grab(video, video.videoWidth, video.videoHeight), true); }, 350);
+  }
+  async function picture(blob) {
+    if (!blob) return;
+    let bmp; try { bmp = await createImageBitmap(blob); } catch { note('That file could not be opened as an image. Try a PNG or JPEG screenshot.'); return; }
+    if (!alive) return;
+    stop(); $('adSrc').textContent = 'Screenshot'; heldSig = null; take(grab(bmp, bmp.width, bmp.height), false);
+  }
+  on($('adCapture'), 'click', capture);
+  on($('adStop'), 'click', stop);
+  on($('adOpen'), 'click', () => $('adFile').click());
+  on($('adFile'), 'change', (e) => { picture(e.target.files[0]); e.target.value = ''; });
+  on(window, 'paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); picture(f); } });
+  const stage = $('adStage');
+  on(stage, 'dragover', (e) => { e.preventDefault(); stage.classList.add('ss-drop'); });
+  on(stage, 'dragleave', () => stage.classList.remove('ss-drop'));
+  on(stage, 'drop', (e) => { e.preventDefault(); stage.classList.remove('ss-drop'); picture([...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))); });
+
+  renderLines(); ask();
+  return {
+    destroy() { alive = false; stop(); worker.terminate(); URL.revokeObjectURL(url); cleanups.forEach((fn) => fn()); },
+    test: { take, picture, state: () => ({ ...copy(A), goal, unclear }), advice },
+  };
+}
+
 // === main ===
 
 
@@ -5642,6 +6155,7 @@ const views = {
   zen:     { init: zenInit,     destroy: zenDestroy },
   souls:   { init: soulsInit,   destroy: soulsDestroy },
   salvage: { init: salvageInit, destroy: soulsDestroy },
+  advisor: { init: advisorInit, destroy: advisorDestroy },
 };
 
 let current = null;
