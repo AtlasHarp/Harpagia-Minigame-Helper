@@ -543,9 +543,6 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on)
 .reader-row{ display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; }
 .reader-row .ss-row{ margin-left:auto; }
 .reader-use{ color:#9eb6c8; font-size:13px; }
-.reader-preview{ margin-top:10px; }
-.reader-preview > summary{ cursor:pointer; color:#9eb6c8; font-size:13px; font-weight:700; width:max-content; }
-.reader-preview video{ display:block; margin-top:10px; max-width:100%; max-height:180px; border-radius:10px; }
 .ss-stage .preview-zen video{ position:static; width:auto; height:auto; max-height:70vh; opacity:1; }
 .scan-badges{ margin-left:auto; }
 .badge.is-live{ background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
@@ -709,10 +706,6 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on)
         </div>
       </div>
       <div class="ss-note" id="readerNote" role="status" hidden></div>
-      <details class="reader-preview" id="readerPreview" data-how="reader-preview" hidden>
-        <summary>Preview</summary>
-        <video id="readerVideo" muted playsinline autoplay></video>
-      </details>
     </section>
 
     <main id="app" class="view-container" aria-live="polite"></main>
@@ -765,7 +758,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document
 const Reader = (() => {
   const $ = (id) => document.getElementById(id);
   let stream = null, tool = null, asking = false, keep = {};
-  $('readerPreview').open = !!howOpen('reader-preview');
   function tune() {
     const track = stream && stream.getVideoTracks()[0]; if (!track) return;
     const rate = tool ? tool.rate : 15;
@@ -777,13 +769,13 @@ const Reader = (() => {
     showSource($('readerState'), stream ? 'Live' : 'No screen yet');
     $('readerStart').textContent = stream ? 'Change Window' : 'Capture Window';
     $('readerStart').className = stream ? 'btn btn-ghost' : 'btn btn-primary';
-    $('readerStop').hidden = $('readerPreview').hidden = !stream;
+    $('readerStop').hidden = !stream;
     $('readerUse').textContent = !stream ? 'Connect once, then switch between tools freely.' : tool ? '' : 'Still connected. This tool doesn’t read the screen.';
   }
   function note(t) { $('readerNote').textContent = t; $('readerNote').hidden = !t; }
   function drop() {
     if (!stream) return;
-    stream.getTracks().forEach((t) => t.stop()); stream = null; keep = {}; $('readerVideo').srcObject = null;
+    stream.getTracks().forEach((t) => t.stop()); stream = null; keep = {};
     if (tool) tool.stop();
   }
   async function start() {
@@ -796,7 +788,6 @@ const Reader = (() => {
     finally { asking = false; }
     drop(); stream = s;
     s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stop(); });
-    $('readerVideo').srcObject = s;
     render(); tune();
     if (tool) tool.start(s, true);
   }
