@@ -2615,7 +2615,7 @@ function initEngine(){
   // Overlay sizing
   // The board fills this width, so cap it to keep the whole board on screen.
   function cropWidth(){
-    const cap = Math.max(420, Math.min(720, window.innerHeight - 230));
+    const cap = Math.max(420, Math.min(720, window.innerHeight - 130));
     return Math.max(1, Math.min(previewWrap.getBoundingClientRect().width, cap));
   }
   function updateOverlayBox(){
@@ -2633,13 +2633,9 @@ function initEngine(){
 
       const containerW = cropWidth();
 
-      // padding above board in video px, targeting ~100 screen px
-      const padTopVid = Math.max(0, Math.round(100 * boardRect.w / containerW));
-      const cropY = Math.max(0, boardRect.y - padTopVid);
-      const cropH = boardRect.h + (boardRect.y - cropY);
       const scale = containerW / Math.max(1, boardRect.w);
       const destW = Math.max(1, Math.round(containerW));
-      const destH = Math.max(1, Math.round(cropH * scale));
+      const destH = Math.max(1, Math.round(boardRect.h * scale));
 
       overlay.style.width = destW + 'px';
       overlay.style.height = destH + 'px';
@@ -2840,21 +2836,13 @@ function initEngine(){
 
     // Crop mode: board is set and not being edited — render cropped board region
     if (hasBoard && boardRect && vW && editor.mode === 'idle') {
-      const containerW = cropWidth();
-      const padTopVid = Math.max(0, Math.round(100 * boardRect.w / containerW));
-      const cropX = boardRect.x;
-      const cropY = Math.max(0, boardRect.y - padTopVid);
-      const cropW = boardRect.w;
-      const cropH = boardRect.h + (boardRect.y - cropY);
-      const boardYCanvas = Math.round((boardRect.y - cropY) * (vw / Math.max(1, cropW)));
-      const bwc = vw;
-      const bhc = vh - boardYCanvas;
+      const bwc = vw, bhc = vh;
 
       try {
-        ctxOv.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, vw, vh);
+        ctxOv.drawImage(video, boardRect.x, boardRect.y, boardRect.w, boardRect.h, 0, 0, vw, vh);
       } catch(_) {}
 
-      drawGridAtRect(0, boardYCanvas, bwc, bhc);
+      drawGridAtRect(0, 0, bwc, bhc);
 
       const gap = 0.12;
       const stepX = bwc / cols, stepY = bhc / rows;
@@ -2874,7 +2862,7 @@ function initEngine(){
           ctxOv.lineWidth = 3 + 2*pulse;
           ctxOv.strokeStyle = `rgba(34,197,94,${0.55 + 0.35*pulse})`;
           ctxOv.shadowColor = 'rgba(34,197,94,0.35)'; ctxOv.shadowBlur = 10*pulse;
-          ctxOv.strokeRect(c*stepX + gxInset*0.5, boardYCanvas + r*stepY + gyInset*0.5, wTile, hTile);
+          ctxOv.strokeRect(c*stepX + gxInset*0.5, r*stepY + gyInset*0.5, wTile, hTile);
         }
 
         const nextIdx = revealSeq[k+1] ?? null;
@@ -2883,9 +2871,9 @@ function initEngine(){
           ctxOv.lineWidth = 2.5 + 1.5*pulse;
           ctxOv.strokeStyle = `rgba(255,0,255,${0.45 + 0.35*pulse})`;
           ctxOv.shadowColor = 'rgba(255,0,255,0.25)'; ctxOv.shadowBlur = 8*pulse;
-          ctxOv.strokeRect(c2*stepX + gxInset*0.5, boardYCanvas + r2*stepY + gyInset*0.5, wTile, hTile);
+          ctxOv.strokeRect(c2*stepX + gxInset*0.5, r2*stepY + gyInset*0.5, wTile, hTile);
         }
-        drawArrow(0, boardYCanvas, stepX, stepY);
+        drawArrow(0, 0, stepX, stepY);
       } else {
         guideHeader.style.display='none';
       }
@@ -2899,8 +2887,8 @@ function initEngine(){
           ctxOv.fillStyle = bgrToCssHex(dt.masked);
           ctxOv.strokeStyle = 'rgba(0,0,0,0.6)';
           ctxOv.lineWidth = 1;
-          ctxOv.fillRect(cc*stepX + stepX*0.5 - sw/2, boardYCanvas + rr*stepY + stepY*0.5 - sw/2, sw, sw);
-          ctxOv.strokeRect(cc*stepX + stepX*0.5 - sw/2, boardYCanvas + rr*stepY + stepY*0.5 - sw/2, sw, sw);
+          ctxOv.fillRect(cc*stepX + stepX*0.5 - sw/2, rr*stepY + stepY*0.5 - sw/2, sw, sw);
+          ctxOv.strokeRect(cc*stepX + stepX*0.5 - sw/2, rr*stepY + stepY*0.5 - sw/2, sw, sw);
           ctxOv.restore();
         }
       }
@@ -3471,11 +3459,10 @@ async function zenInit(root) {
     </details>
 
     <section class="card zen-preview-card">
-      <div class="sec-head"><div class="panel-title">Preview</div></div>
+      <div class="sec-head" style="min-height:27px"><div class="panel-title">Preview</div><span class="badge" id="guideHeader" style="display:none"></span></div>
       <div class="ss-stage">
         <div class="ss-empty">Capture your mirrored phone window, then open Zen in the game.</div>
         <div class="preview-zen" id="previewWrap">
-          <div id="guideHeader" class="guideHeader" style="display:none">Step 1 / 1</div>
           <video id="video" autoplay playsinline muted></video>
           <canvas id="overlay" class="overlay pe-none"></canvas>
         </div>
