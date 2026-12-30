@@ -545,7 +545,7 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on)
 .reader-use{ color:#9eb6c8; font-size:13px; }
 .ss-stage .preview-zen video{ position:static; width:auto; height:auto; max-height:70vh; opacity:1; }
 .scan-badges{ margin-left:auto; }
-.badge.is-live{ background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
+.badge.is-live{ font-variant-numeric:tabular-nums; background:rgba(73,208,140,.16); border-color:rgba(73,208,140,.5); color:#8fdcb4; }
 .badge.is-live::before{ content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:#49D08C; vertical-align:1px; }
 .sec-fold > summary .scan-badges .badge{ margin-left:0; }
 .scan-adv{ margin-top:12px; }
@@ -733,7 +733,8 @@ function getActiveView(){ try { return localStorage.getItem(KEY); } catch{ retur
 function setActiveView(v){ try { localStorage.setItem(KEY, v); } catch{} }
 
 const HOW_KEY = 'harpagia-how-';
-function showSource(el, text){ el.textContent = text; el.classList.toggle('is-live', text === 'Live'); }
+// where a tool's picture comes from; the shared bar already says when it is live
+function showSource(el, text){ el.textContent = text; el.hidden = text === 'Live'; }
 function howOpen(id){ try { return localStorage.getItem(HOW_KEY + id) === 'closed' ? '' : ' open'; } catch { return ' open'; } }
 // 'toggle' doesn't bubble, so listen in the capture phase
 document.addEventListener('toggle', (e) => {
@@ -757,7 +758,15 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document
 // One screen capture for every tool. It outlives tab changes; only the open tool reads from it.
 const Reader = (() => {
   const $ = (id) => document.getElementById(id);
-  let stream = null, tool = null, asking = false, keep = {};
+  let stream = null, tool = null, asking = false, keep = {}, frames = 0, fps = 0;
+  const meter = document.createElement('video'); meter.muted = meter.playsInline = true;
+  const count = () => { frames++; meter.requestVideoFrameCallback(count); };
+  if (meter.requestVideoFrameCallback) meter.requestVideoFrameCallback(count);
+  setInterval(() => { fps = frames; frames = 0; if (stream) showState(); }, 1000);
+  function showState() {
+    $('readerState').textContent = !stream ? 'No screen yet' : fps ? `Live · ${fps} FPS` : 'Live';
+    $('readerState').classList.toggle('is-live', !!stream);
+  }
   function tune() {
     const track = stream && stream.getVideoTracks()[0]; if (!track) return;
     const rate = tool ? tool.rate : 15;
@@ -766,7 +775,7 @@ const Reader = (() => {
   }
   function render() {
     document.body.classList.toggle('reader-on', !!stream);
-    showSource($('readerState'), stream ? 'Live' : 'No screen yet');
+    showState();
     $('readerStart').textContent = stream ? 'Change Window' : 'Capture Window';
     $('readerStart').className = stream ? 'btn btn-ghost' : 'btn btn-primary';
     $('readerStop').hidden = !stream;
@@ -775,7 +784,7 @@ const Reader = (() => {
   function note(t) { $('readerNote').textContent = t; $('readerNote').hidden = !t; }
   function drop() {
     if (!stream) return;
-    stream.getTracks().forEach((t) => t.stop()); stream = null; keep = {};
+    stream.getTracks().forEach((t) => t.stop()); stream = null; keep = {}; meter.srcObject = null; frames = fps = 0;
     if (tool) tool.stop();
   }
   async function start() {
@@ -788,6 +797,7 @@ const Reader = (() => {
     finally { asking = false; }
     drop(); stream = s;
     s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stop(); });
+    meter.srcObject = s; meter.play().catch(() => {});
     render(); tune();
     if (tool) tool.start(s, true);
   }
@@ -2057,7 +2067,6 @@ function initEngine(){
   const inpMinSamplesFrac = document.getElementById('inpMinSamplesFrac');
   const btnRestoreDefaults = document.getElementById('btnRestoreDefaults');
 
-  const elFPS = document.getElementById('fps');
   const elPhase = document.getElementById('phase');
   const elRound = document.getElementById('round');
 
@@ -2291,8 +2300,6 @@ function initEngine(){
   let lastGreenTs=0, tealStreakIdx=-1, tealStreakFrames=0;
   let copyErrorLogged=false;
 
-  // FPS
-  let lastFPSTs=0, framesInBucket=0;
 
   // Editor: edit (default), draw (drag-to-draw)
   const editor = {
@@ -2870,8 +2877,6 @@ function initEngine(){
   const hasVFC = typeof video.requestVideoFrameCallback==='function';
   function videoLoopVFC(now){
     if (!running) return;
-    if (now-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=now; }
-    framesInBucket++;
     // processFrame classifies (and so fills the diagnostics) itself; only sample separately when idle
     if (detectionActive){ processFrame(now); } else { sampleDiagnostics(); }
     frameId=video.requestVideoFrameCallback(videoLoopVFC);
@@ -2879,14 +2884,11 @@ function initEngine(){
   function videoLoopRaf(){
     if (!running) return;
     const tsNow=performance.now();
-    if (tsNow-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=tsNow; }
-    framesInBucket++;
     if (detectionActive){ processFrame(tsNow); } else { sampleDiagnostics(); }
     frameId=requestAnimationFrame(videoLoopRaf);
   }
   let uiId=0, frameId=0;
   function startLoops(){
-    lastFPSTs=performance.now(); framesInBucket=0;
     uiId=requestAnimationFrame(uiLoop);
     frameId = hasVFC ? video.requestVideoFrameCallback(videoLoopVFC) : requestAnimationFrame(videoLoopRaf);
   }
@@ -3091,12 +3093,10 @@ async function zenInit(root) {
 
     <details class="card sec-fold scan-panel" id="zenControls" open>
       <summary>
-        <span class="panel-title">Screen Reading Controls</span>
+        <span class="panel-title">Additional SR Controls</span>
         <span class="ss-row ss-tight scan-badges" id="status">
-          <span class="badge scan-live">FPS: <span id="fps">0</span></span>
           <span class="badge scan-live">Phase: <span id="phase">idle</span></span>
           <span class="badge scan-live">Round: <span id="round">1</span></span>
-          <span class="badge scan-live is-live">Live</span>
           <span class="badge scan-idle">No screen yet</span>
         </span>
       </summary>
@@ -3296,7 +3296,7 @@ function initSchoolRecEngine(){
   const btnStart=$('srBtnStart'), btnStop=$('srBtnStop');
   const selMatchMode=$('srSelMatchMode'), inpTol=$('srInpTol'), inpVote=$('srInpVote'), inpStable=$('srInpStable');
   const chkDiagnostics=$('srChkDiagnostics'), btnRestoreDefaults=$('srBtnRestoreDefaults');
-  const elFPS=$('srFps'), elRead=$('srRead'), elScore=$('srScore');
+  const elRead=$('srRead'), elScore=$('srScore');
   const resultsShell=$('srResultsShell');
 
   overlay.style.touchAction='none';
@@ -3370,7 +3370,7 @@ function initSchoolRecEngine(){
     }
   }
 
-  // [Screen Reading Controls label, Optimal Solution label, what to do next]
+  // [Additional SR Controls label, Optimal Solution label, what to do next]
   function currentStep(){
     if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
     if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
@@ -3672,17 +3672,13 @@ function initSchoolRecEngine(){
   // ---- loops
   let rafUi=0, rafVid=0;
   function uiLoop(){ if (!running) return; drawOverlay(); rafUi=requestAnimationFrame(uiLoop); }
-  let lastFPSTs=0, framesInBucket=0;
   function tick(now){
-    if (now-lastFPSTs>=1000){ elFPS.textContent=String(framesInBucket); framesInBucket=0; lastFPSTs=now; }
-    framesInBucket++;
     processFrame(now);
   }
   const hasVFC = typeof video.requestVideoFrameCallback==='function';
   function videoLoopVFC(now){ if (!running) return; tick(now); rafVid=video.requestVideoFrameCallback(videoLoopVFC); }
   function videoLoopRaf(){ if (!running) return; tick(performance.now()); rafVid=requestAnimationFrame(videoLoopRaf); }
   function startLoops(){
-    lastFPSTs=performance.now(); framesInBucket=0;
     rafUi=requestAnimationFrame(uiLoop);
     rafVid = hasVFC ? video.requestVideoFrameCallback(videoLoopVFC) : requestAnimationFrame(videoLoopRaf);
   }
@@ -3810,13 +3806,11 @@ async function schoolRecInit(root){
 
     <details class="card sec-fold scan-panel" open>
       <summary>
-        <span class="panel-title">Screen Reading Controls</span>
+        <span class="panel-title">Additional SR Controls</span>
         <span class="ss-row ss-tight scan-badges">
-          <span class="badge scan-live">FPS: <span id="srFps">0</span></span>
           <span class="badge scan-live">Read: <span id="srRead">-</span></span>
           <span class="badge scan-live">Score: <span id="srScore">-</span></span>
           <span class="badge" id="srScanState"></span>
-          <span class="badge scan-live is-live">Live</span>
         </span>
       </summary>
       <div class="ss-row">
@@ -4547,7 +4541,7 @@ let soulsApp = null;
 
 // the screen reader and scanned items, shared by Soulstone Builds and Salvage
 const ssReaderCards = () => `<details class="card sec-fold" id="ssScanCard" open>
-      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
+      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="ssSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="ssAddScreen" type="button" hidden>Add This Screen</button>
         <button class="btn btn-ghost" id="ssOpen" type="button">Open Screenshots</button>
@@ -6096,7 +6090,7 @@ async function advisorInit(root) {
     </details>
 
     <details class="card sec-fold" open>
-      <summary><span class="panel-title">Screen Reading Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
+      <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
       <div class="ss-row">
         <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
         <button class="btn btn-ghost" id="adOpen" type="button">Open Screenshot</button>
