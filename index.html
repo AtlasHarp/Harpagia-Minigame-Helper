@@ -2947,7 +2947,7 @@ function initEngine(){
         ctxOv.shadowColor = 'rgba(255,0,255,0.25)'; ctxOv.shadowBlur = 8*pulse;
         ctxOv.strokeRect(x2,y2,wTile,hTile);
       }
-    } else {
+    } else if (hasBoard || editor.mode !== 'idle') {
       guideHeader.style.display='none';
     }
   }
