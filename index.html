@@ -3448,12 +3448,43 @@ const GameScreen = (() => {
     return null;
   }
 
+  // { tab, x, y, w }: the open tab, and the bar's left, top and width in the source's own pixels. Null if no bar shows.
+  function read(src, sw, sh) {
+    const scale = Math.min(1, 1600 / Math.max(sw, sh)), b = findBar(grab(src, 0, 0, sw, sh, scale));
+    return b && { tab: b.tab, x: b.x / scale, y: b.y / scale, w: b.w / scale };
+  }
+
   return {
-    grab,
-    // { tab, x, y, w }: the open tab, and the bar's left, top and width in the source's own pixels. Null if no bar shows.
-    read(src, sw, sh) {
-      const scale = Math.min(1, 1600 / Math.max(sw, sh)), b = findBar(grab(src, 0, 0, sw, sh, scale));
-      return b && { tab: b.tab, x: b.x / scale, y: b.y / scale, w: b.w / scale };
+    read,
+    // The picture above the bar, 480 pixels wide, as { tab, img, at(box) }, where at() turns a box in it into the source's
+    // own pixels. The whole picture if no bar shows. img is null when another tab than the wanted one is open.
+    view(src, sw, sh, wanted) {
+      const bar = read(src, sw, sh), tab = bar && bar.tab;
+      if (bar && tab !== wanted) return { tab, img: null };
+      const y = bar ? Math.max(0, bar.y - bar.w * 2.3) : 0, x = bar ? bar.x : 0;
+      const scale = bar ? 480 / bar.w : Math.min(1, 1600 / Math.max(sw, sh));
+      const img = grab(src, x, y, bar ? bar.w : sw, bar ? bar.y - y : sh, scale);
+      return { tab, img, at: (b) => ({ x: x + b.x / scale, y: y + b.y / scale, w: b.w / scale, h: b.h / scale }) };
+    },
+    // Roughly square blobs of the pixels set in on, which it clears, as centres and sizes.
+    squares(on, W, H) {
+      const out = [], stack = [];
+      for (let i = 0; i < W * H; i++) {
+        if (!on[i]) continue;
+        let x0 = W, x1 = 0, y0 = H, y1 = 0, n = 0;
+        on[i] = 0; stack.push(i);
+        while (stack.length) {
+          const q = stack.pop(), x = q % W, y = (q - x) / W; n++;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          if (x > 0 && on[q - 1]) { on[q - 1] = 0; stack.push(q - 1); }
+          if (x < W - 1 && on[q + 1]) { on[q + 1] = 0; stack.push(q + 1); }
+          if (y > 0 && on[q - W]) { on[q - W] = 0; stack.push(q - W); }
+          if (y < H - 1 && on[q + W]) { on[q + W] = 0; stack.push(q + W); }
+        }
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        if (w >= 10 && w / h > 0.8 && w / h < 1.25 && n > w * h * 0.55) out.push({ x: x0 + w / 2, y: y0 + h / 2, w, h });
+      }
+      return out;
     },
   };
 })();
@@ -3561,13 +3592,9 @@ function schoolReadBoard(px, w, h, cfg){
 
 // Finds the 4x4 board on the captured game screen. rect runs from the first tile's outer edge to the last one's.
 function schoolFindBoard(src, sw, sh){
-  const bar = GameScreen.read(src, sw, sh);
-  if (bar && bar.tab !== 'Town') return { tab:bar.tab, rect:null };
-  const area = bar
-    ? { x:bar.x, y:Math.max(0, bar.y-bar.w*2.3), w:bar.w, h:Math.min(bar.y, bar.w*2.3) }
-    : { x:0, y:0, w:sw, h:sh };
-  const scale = bar ? 480/bar.w : Math.min(1, 1600/Math.max(sw, sh));
-  const { width:W, height:H, data:D } = GameScreen.grab(src, area.x, area.y, area.w, area.h, scale);
+  const { tab, img, at } = GameScreen.view(src, sw, sh, 'Town');
+  if (!img) return { tab, rect:null };
+  const { width:W, height:H, data:D } = img;
 
   const on = new Uint8Array(W*H);
   const dist = (p,c)=> (D[p]-c[0])**2 + (D[p+1]-c[1])**2 + (D[p+2]-c[2])**2;
@@ -3575,22 +3602,7 @@ function schoolFindBoard(src, sw, sh){
     const d = Math.min(...SCHOOL_REFS.map(rf=>dist(p, rf.rgb)));
     if (d < 90*90 && SCHOOL_NON_TILE.every(c=>dist(p,c) > d)) on[i]=1;
   }
-  const tiles=[], stack=[];
-  for (let i=0;i<W*H;i++){
-    if (!on[i]) continue;
-    let x0=W, x1=0, y0=H, y1=0, n=0;
-    on[i]=0; stack.push(i);
-    while (stack.length){
-      const q=stack.pop(), x=q%W, y=(q-x)/W; n++;
-      if (x<x0) x0=x; if (x>x1) x1=x; if (y<y0) y0=y; if (y>y1) y1=y;
-      if (x>0 && on[q-1]){ on[q-1]=0; stack.push(q-1); }
-      if (x<W-1 && on[q+1]){ on[q+1]=0; stack.push(q+1); }
-      if (y>0 && on[q-W]){ on[q-W]=0; stack.push(q-W); }
-      if (y<H-1 && on[q+W]){ on[q+W]=0; stack.push(q+W); }
-    }
-    const w=x1-x0+1, h=y1-y0+1;
-    if (w>=10 && w/h>0.8 && w/h<1.25 && n>w*h*0.55) tiles.push({ x:x0+w/2, y:y0+h/2, w, h });
-  }
+  const tiles = GameScreen.squares(on, W, H);
   for (const a of tiles){
     const like = (x,y)=> tiles.find(t=> Math.abs(t.x-x)<a.w*0.15 && Math.abs(t.y-y)<a.w*0.15 && Math.abs(t.w-a.w)<a.w*0.2);
     for (const b of tiles){
@@ -3600,10 +3612,10 @@ function schoolFindBoard(src, sw, sh){
       for (let k=1; k<16 && last; k++) last=like(a.x+(k%4)*pitch, a.y+(k>>2)*pitch);
       if (!last) continue;
       const x=a.x-a.w/2, y=a.y-a.h/2;
-      return { tab:bar && bar.tab, rect:{ x:area.x+x/scale, y:area.y+y/scale, w:(last.x+last.w/2-x)/scale, h:(last.y+last.h/2-y)/scale } };
+      return { tab, rect:at({ x, y, w:last.x+last.w/2-x, h:last.y+last.h/2-y }) };
     }
   }
-  return { tab:bar && bar.tab, rect:null };
+  return { tab, rect:null };
 }
 
 function schoolBoardScore(g){ return g.reduce((s,row)=> s + row.reduce((a,b)=>a+b,0), 0); }
