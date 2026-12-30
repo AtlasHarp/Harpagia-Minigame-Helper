@@ -5830,11 +5830,42 @@ const ADR = (() => {
     const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), list = [];
     const all = [...SS_AFFIXES.map((n) => [n, SS_ICONS[n], 'aff']), ...Object.entries(SS_CURSE_ICONS).map(([n, s]) => [n + ' Curse', s, 'curse'])];
     for (const [name, src, kind] of all) {
+  // Successes and fails in the order shown. The two diamond colours are told apart by which split
+  // agrees with the number of successes on every line; null when no split does.
+  function readOrder(lines) {
+    const used = lines.map((l) => l.seen.slice(0, l.rolls).map((s) => s.rgb)), all = used.flat();
+    const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    let pair = null, gap = 45;
+    for (const a of all) for (const b of all) { const d = far(a, b); if (d > gap) { gap = d; pair = [a, b]; } }
+    for (const [win, fail] of pair ? [pair, [pair[1], pair[0]]] : [[[0, 0, 0], null], [null, [0, 0, 0]]]) {
+      const marks = used.map((u) => u.map((c) => (!fail || (win && far(c, win) < far(c, fail)) ? 'w' : 'f')).join(''));
+      if (marks.every((m, i) => m.split('w').length - 1 === lines[i].wins)) return marks;
+    }
+    return null;
+  }
+
+  function cutOut(im) {
+    const c = document.createElement('canvas'), w = c.width = im.naturalWidth, h = c.height = im.naturalHeight, x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(im, 0, 0); const px = x.getImageData(0, 0, w, h), d = px.data, todo = [];
+    for (let i = 0; i < w; i++) todo.push(i, (h - 1) * w + i);
+    for (let i = 0; i < h; i++) todo.push(i * w, i * w + w - 1);
+    while (todo.length) {
+      const i = todo.pop(), p = i * 4;
+      if (d[p + 3] === 0 || (d[p + 3] > 100 && Math.max(Math.abs(d[p] - 42), Math.abs(d[p + 1] - 42), Math.abs(d[p + 2] - 42)) > 9)) continue;
+      d[p + 3] = 0; const a = i % w;
+      if (a) todo.push(i - 1); if (a < w - 1) todo.push(i + 1); if (i >= w) todo.push(i - w); if (i < w * (h - 1)) todo.push(i + w);
+    }
+    x.putImageData(px, 0, 0); let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 100) { const a = i % w, b = (i - a) / w; x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+    c.body = Math.max(x1 - x0, y1 - y0) + 1; return c;
+  }
+
       const im = new Image(); im.src = src; try { await im.decode(); } catch { continue; }
-      // affix art has the game's own size and padding; curse art fills its picture
-      for (const k of kind === 'aff' ? [0.94, 1, 1.06] : [20, 22, 24].map((n) => n / Math.max(im.naturalWidth, im.naturalHeight))) {
+      // affix art has the game's own size and padding; curse art was cut from a gear tile, so its dark backing is cleared
+      const pic = kind === 'aff' ? im : cutOut(im);
+      for (const k of kind === 'aff' ? [0.94, 1, 1.06] : [20, 22, 24, 26].map((n) => n / pic.body)) {
         const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
-        cv.width = w; cv.height = h; cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, w, h);
+        cv.width = w; cv.height = h; cx.imageSmoothingQuality = 'high'; cx.drawImage(pic, 0, 0, w, h);
         const alpha = cx.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = 0, y1 = 0;
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (alpha[(y * w + x) * 4 + 3] > 100) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
         cx.globalCompositeOperation = 'destination-over'; cx.fillStyle = '#2d3d4f'; cx.fillRect(0, 0, w, h); cx.globalCompositeOperation = 'source-over';
@@ -5894,6 +5925,8 @@ const ADR = (() => {
 })();
 
 // === advisor/view ===
+    const order = unclear.length ? null : readOrder(lines);
+    lines.forEach((l, i) => { l.marks = order && order[i]; });
 const AD_KEY = 'harpagia-advisor-v1';
 let advisorApp = null;
 
@@ -5972,15 +6005,21 @@ function advisorDestroy() {
 function createAdvisorApp() {
   const $ = (id) => document.getElementById(id), GOALS = { 963: [9, 6, 3], 666: [6, 6, 6] };
   const cleanups = [], on = (t, ev, fn) => { t.addEventListener(ev, fn); cleanups.push(() => t.removeEventListener(ev, fn)); };
-  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, icon: null, rolls: 0, wins: 0 })) });
+  const fresh = () => ({ q: 5, lines: [0, 1, 2, 3].map(() => ({ name: null, icon: null, rolls: 0, wins: 0, marks: '' })) });
   const copy = (s) => ({ q: s.q, lines: s.lines.map((l) => ({ ...l })) });
-  const sig = (s) => s.q + '|' + s.lines.map((l) => `${l.wins}/${l.rolls}`).join('|');
+  const sig = (s) => s.q + '|' + s.lines.map((l) => `${l.wins}/${l.rolls}${l.marks || ''}`).join('|');
+  // the roll order, changed as little as possible to match the counts
+  function orderFor(l) {
+    const m = (l.marks || '').slice(0, l.rolls).padEnd(l.rolls, 'f').split(''); let extra = m.filter((c) => c === 'w').length - l.wins;
+    for (let i = m.length - 1; i >= 0 && extra; i--) if (m[i] === (extra > 0 ? 'w' : 'f')) { m[i] = extra > 0 ? 'f' : 'w'; extra += extra > 0 ? -1 : 1; }
+    return m.join('');
+  }
   const total = (s) => s.lines.reduce((n, l) => n + l.rolls, 0);
   const label = (i) => A.lines[i].name || (i === 3 ? 'Curse' : 'Affix ' + (i + 1));
   let A = fresh(), goal = '963', past = [], unclear = '', heldSig = null, answer = null, alive = true;
   try {
     const d = JSON.parse(localStorage.getItem(AD_KEY));
-    if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy(d); if (GOALS[d.goal]) goal = d.goal; }
+    if (d && d.lines.length === 4 && d.lines.every((l) => l.wins >= 0 && l.wins <= l.rolls && l.rolls <= ADR.ROLLS) && d.q >= 0 && d.q <= 5) { A = copy(d); A.lines.forEach((l) => { l.marks = orderFor(l); }); if (GOALS[d.goal]) goal = d.goal; }
   } catch {}
   const save = () => { try { localStorage.setItem(AD_KEY, JSON.stringify({ ...A, goal })); } catch {} };
 
@@ -6033,7 +6072,7 @@ function createAdvisorApp() {
       const src = l.icon || (i === 3 ? SS_CURSE_ICONS[(l.name || '').replace(' Curse', '')] : SS_ICONS[l.name]), n = label(i), full = l.rolls >= ADR.ROLLS ? ' disabled' : '';
       return `<div class="ad-line">
         <div class="ad-name">${src ? `<img class="ad-ic" src="${src}" alt="">` : ''}<span>${n}</span></div>
-        <div class="ad-dia" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${k < l.wins ? 'w' : k < l.rolls ? 'f' : ''}"></i>`).join('')}</div>
+        <div class="ad-dia" role="img" aria-label="${l.wins} successes, ${l.rolls - l.wins} fails, ${ADR.ROLLS - l.rolls} left">${Array.from({ length: ADR.ROLLS }, (_, k) => `<i class="${l.marks[k] || ''}"></i>`).join('')}</div>
         <div class="ss-row ss-tight">
           <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="1" aria-label="${n}: add a success"${full}>Success</button>
           <button class="btn btn-ghost ss-sm" type="button" data-roll="${i}" data-win="0" aria-label="${n}: add a fail"${full}>Fail</button>
@@ -6050,7 +6089,7 @@ function createAdvisorApp() {
   on($('adLines'), 'click', (e) => {
     const b = e.target.closest('[data-roll]'); if (!b) return;
     const i = +b.dataset.roll, win = +b.dataset.win;
-    byHand(() => { A.lines[i].rolls++; A.lines[i].wins += win; A.q = Math.max(0, Math.min(5, A.q + (win ? -1 : 1))); });
+    byHand(() => { A.lines[i].rolls++; A.lines[i].wins += win; A.lines[i].marks += win ? 'w' : 'f'; A.q = Math.max(0, Math.min(5, A.q + (win ? -1 : 1))); });
     const again = document.querySelector(`[data-roll="${i}"][data-win="${win}"]`); if (again) again.focus();
   });
   on($('adLines'), 'change', (e) => {
@@ -6064,6 +6103,7 @@ function createAdvisorApp() {
   on($('adUndo'), 'click', () => { if (!past.length) return; A = past.pop(); heldSig = seenSig; unclear = ''; note(''); changed(); });
   on($('adReset'), 'click', () => { byHand(() => { A = fresh(); }); heldSig = null; });
   document.querySelectorAll('[data-goal]').forEach((b) => on(b, 'click', () => { goal = b.dataset.goal; save(); ask(); }));
+      l.marks = orderFor(l);
 
   // ---------- reading ----------
   const video = $('adVideo'), view = $('adView');
@@ -6103,7 +6143,7 @@ function createAdvisorApp() {
     if (same && !unclear && A.lines.every((l, i) => l.icon && names[i] === l.name)) return;
     if (!same) past = sameStone && total(r) ? [...past, copy(A)] : [];
     const icons = ADR.icons(cv, r.frame);
-    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], icon: icons[i], rolls: l.rolls, wins: l.wins })) };
+    unclear = ''; A = { q: r.q, lines: r.lines.map((l, i) => ({ name: names[i], icon: icons[i], rolls: l.rolls, wins: l.wins, marks: l.marks ?? orderFor({ ...l, marks: sameStone ? A.lines[i].marks : '' }) })) };
     changed();
   }
   const grab = (src, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, w, h); return cv; };
