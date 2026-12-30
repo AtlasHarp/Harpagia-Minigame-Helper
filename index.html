@@ -6006,7 +6006,7 @@ async function advisorInit(root) {
         <li>In the game, open the <strong>Enchantress</strong> and choose <strong>Soulstones</strong>.</li>
         <li>Press <strong>Capture Window</strong> and pick your mirrored phone. You can also add a screenshot, or enter each result by hand under <strong>Your Soulstone</strong>.</li>
         <li>Choose a <strong>Target</strong>.</li>
-        <li>Enchant the line shown under <strong>Next Roll</strong>. The advice updates after every roll.</li>
+        <li>Enchant the line shown under <strong>Soulstone Preferences</strong>. The advice updates after every roll.</li>
       </ol>
       <div class="sub-title">Targets</div>
       <ul>
@@ -6039,12 +6039,13 @@ async function advisorInit(root) {
     </details>
 
     <section class="card">
-      <div class="sec-head"><div class="panel-title">Next Roll</div></div>
+      <div class="sec-head"><div class="panel-title">Soulstone Preferences</div></div>
       <div class="segmented" role="group" aria-label="Target">
         <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
         <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
       </div>
       <div id="adWant" class="ad-want" role="group" aria-label="Successes wanted on each affix"></div>
+      <div class="ss-note" id="adOdds"><strong>Choosing affixes makes 9/6/3 much rarer.</strong> On a new soulstone, the chance is about 3.9% (1 in 25) in any order, 1.6–2.0% with one affix chosen, and only 1.1% (1 in 91) with all three chosen.</div>
       <div id="adResult" class="ad-result" aria-live="polite"></div>
     </section>
 
@@ -6159,7 +6160,7 @@ function createAdvisorApp() {
     if (news) { save(); renderLines(); }
   }
   function renderWant() {
-    $('adWant').hidden = goal !== '963';
+    $('adWant').hidden = $('adOdds').hidden = goal !== '963';
     $('adWant').innerHTML = [0, 1, 2].map((i) => {
       const src = A.lines[i].icon || SS_ICONS[A.lines[i].name];
       return `<label>${src ? `<img class="ad-ic" src="${src}" alt="">` : ''}<span>${label(i)}</span><select class="select-zen ss-select" data-want="${i}">${[0, 9, 6, 3].map((n) => `<option value="${n}"${n === A.want[i] ? ' selected' : ''}>${n || 'Any'}</option>`).join('')}</select></label>`;
