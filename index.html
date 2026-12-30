@@ -613,7 +613,7 @@ body::after{
 .ad-head{ font-size:24px; font-weight:900; color:#EAF2F8; } .ad-text{ color:#cfe0ee; font-size:14px; line-height:1.5; margin:4px 0 8px; }
 .ad-order{ position:relative; margin-top:10px; padding:14px 16px; border:1px solid var(--blue); border-radius:12px; background:rgba(26,158,200,.07); }
 /* points at the 9/6/3 button above */
-.ad-order::before{ content:''; position:absolute; top:-7px; left:72px; width:12px; height:12px; transform:rotate(45deg); background:#0a1a20; border:solid var(--blue); border-width:1px 0 0 1px; }
+.ad-order::before{ content:''; position:absolute; top:-7px; left:163px; width:12px; height:12px; transform:rotate(45deg); background:#0a1a20; border:solid var(--blue); border-width:1px 0 0 1px; }
 .ad-want{ display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; margin-top:8px; } .ad-want label{ display:flex; align-items:center; gap:8px; color:#cfe0ee; font-weight:800; font-size:14px; } .ad-want .ad-ic{ width:28px; height:28px; border-radius:6px; }
 .tip{ position:relative; display:inline-flex; vertical-align:middle; }
 .tip-i{ width:18px; height:18px; padding:0; border:1px solid #9eb6c8; border-radius:50%; background:none; color:#9eb6c8; font:italic 700 12px/1 Georgia,serif; cursor:help; }
@@ -629,7 +629,7 @@ body::after{
 .ad-dia{ display:flex; gap:8px; flex:1 1 180px; } .ad-dia i{ width:11px; height:11px; transform:rotate(45deg); background:#5d6d7a; }
 .ad-dia.is-app i:not(.w):not(.f){ background:#afb0b0; }
 .ad-dia i.w{ background:#49D08C; } .ad-dia i.f{ background:var(--red); }
-.ad-colors{ margin-top:14px; display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; } .ad-colors .ss-label{ margin:0; } .ad-colors .seg-btn{ padding:7px 12px; font-size:13px; }
+.ad-pick{ display:flex; align-items:center; gap:10px 12px; flex-wrap:wrap; } .ad-pick .ss-label{ margin:0; min-width:88px; } .ad-pick .seg-btn{ padding:7px 12px; font-size:13px; }
 .ad-colors-note{ color:#9eb6c8; font-size:13px; }
 #svResults > .sub-title{ margin:16px 0 8px; }
 .ss-fold{ margin-top:12px; } .sv-item .ss-fold{ margin:6px 4px 4px; }
@@ -6063,16 +6063,19 @@ async function advisorInit(root) {
 
     <details class="card sec-fold" data-how="advisor-prefs"${howOpen('advisor-prefs')}>
       <summary><span class="panel-title">Enchanting Preferences</span></summary>
-      <div class="segmented" role="group" aria-label="Target">
-        <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
-        <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
+      <div class="ad-pick">
+        <span class="ss-label" id="adGoalLabel">Target</span>
+        <div class="segmented" role="group" aria-labelledby="adGoalLabel">
+          <button class="seg-btn" type="button" data-goal="963">9/6/3, then 6/6/6</button>
+          <button class="seg-btn" type="button" data-goal="666">6/6/6 only</button>
+        </div>
       </div>
       <div class="ad-order" id="adOrder">
         <div class="ss-label" id="adOrderLabel">Do you want to set affix priorities? (Optional)</div>
         <div id="adWant" class="ad-want" role="group" aria-labelledby="adOrderLabel"></div>
         <div class="ss-note"><strong>Setting priorities makes 9/6/3 much rarer.</strong> ${infoTip('adOddsTip', 'How much rarer', 'On a new soulstone, the chance is about 3.9% (1 in 25) in any order, 1.6–2.0% with one priority set, and only 1.1% (1 in 91) with all three set.')}</div>
       </div>
-      <div class="ad-colors">
+      <div class="ad-pick" style="margin-top:14px">
         <span class="ss-label" id="adColorsLabel">Gem colors</span>
         <div class="segmented" role="group" aria-labelledby="adColorsLabel">
           <button class="seg-btn" type="button" data-gems="result">Successes/Failures</button>
