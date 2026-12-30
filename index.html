@@ -2281,6 +2281,39 @@ function renderBestForBankroll(container, bankroll){
   quick?.addEventListener('click', applyBestForBankroll);
 }
 
+// === zen/find ===
+// Finds the grid of grey tiles on the captured game screen. rect runs from the first tile's outer edge to the last
+// one's, and size is the number of tiles along a side. Before a round, buttons cover the middle of the grid, so tiles
+// may be missing as long as the ones on all four sides agree on a square grid.
+function zenFindBoard(src, sw, sh){
+  const { tab, img, at } = GameScreen.view(src, sw, sh, 'Town');
+  if (!img) return { tab, rect:null };
+  const { width:W, height:H, data:D } = img;
+  const on = new Uint8Array(W*H);
+  for (let i=0,p=0; i<W*H; i++,p+=4){
+    const hi=Math.max(D[p],D[p+1],D[p+2]), lo=Math.min(D[p],D[p+1],D[p+2]);
+    if (hi-lo<=20 && lo>=76 && hi<=126) on[i]=1;
+  }
+  const tiles = GameScreen.squares(on, W, H);
+  for (const a of tiles){
+    const same = tiles.filter(t=> Math.abs(t.w-a.w)<=Math.max(2, a.w*0.1));
+    const next = same.filter(t=> Math.abs(t.y-a.y)<a.w*0.1 && t.x-a.x>a.w*1.02 && t.x-a.x<a.w*1.3)[0];
+    if (!next) continue;
+    const pitch=next.x-a.x, cells=new Map();
+    for (const t of same){
+      const c=Math.round((t.x-a.x)/pitch), q=Math.round((t.y-a.y)/pitch);
+      if (Math.abs(t.x-a.x-c*pitch)<a.w*0.2 && Math.abs(t.y-a.y-q*pitch)<a.w*0.2) cells.set(c+','+q, { c, q, t });
+    }
+    const all=[...cells.values()], span=k=>[Math.min(...all.map(v=>v[k])), Math.max(...all.map(v=>v[k]))];
+    const [c0,c1]=span('c'), [q0,q1]=span('q'), size=c1-c0+1;
+    if (size<4 || size>6 || q1-q0+1!==size || all.length<size*size*0.4) continue;
+    const mid=l=>l.reduce((m,v)=>m+v,0)/l.length, edge=(k,v,f)=>mid(all.filter(e=>e[k]===v).map(e=>f(e.t)));
+    const x=edge('c',c0,t=>t.x-t.w/2), y=edge('q',q0,t=>t.y-t.h/2);
+    return { tab, size, rect:at({ x, y, w:edge('c',c1,t=>t.x+t.w/2)-x, h:edge('q',q1,t=>t.y+t.h/2)-y }) };
+  }
+  return { tab, rect:null };
+}
+
 // === zen/engine ===
 
 // js/zen/engine.js
@@ -2433,6 +2466,8 @@ function initEngine(){
   // State
   let stream=null, running=false, hasBoard=false;
   let boardRect=null; // video-space
+  let setByHand=false; // a board area set by hand is never replaced by a found one
+  let lastFoundTs=0, lastLookTs=0;
   let tileRects=[];
 
   // Diagnostics state
@@ -2554,7 +2589,7 @@ function initEngine(){
   const pointerState = { active:false, id:-1 };
 
   function updateStatus(){
-    elPhase.textContent=phase;
+    elPhase.textContent = stream && !hasBoard ? 'looking for the board' : phase;
     elRound.textContent=String(roundIndex+1);
   }
 
@@ -2917,8 +2952,36 @@ function initEngine(){
     }
   }
 
+  // The board moves when the game is scrolled, so it is looked for again even once found, though not during a reveal,
+  // when every frame counts.
+  function lookForBoard(tsNow){
+    if (setByHand || editor.mode!=='idle' || phase==='reveal' || !video.videoWidth) return;
+    if (tsNow-lastLookTs < (hasBoard ? 1000 : 300)) return;
+    lastLookTs=tsNow;
+    let found;
+    try { found=zenFindBoard(video, video.videoWidth, video.videoHeight); } catch(e){ return; }
+    const r=found.rect;
+    if (r){
+      lastFoundTs=tsNow;
+      const isNew = !hasBoard || found.size!==rows;
+      if (isNew || ['x','y','w','h'].some(k=>Math.abs(r[k]-boardRect[k]) > Math.max(1.5, r.w*0.01))){
+        if (found.size!==rows){ difficulty=selDifficulty.value={ 4:'easy', 5:'medium', 6:'expert' }[found.size]; updateGridFromDifficulty(); }
+        boardRect=r; tileRects=buildTilesFromSquare(r.x,r.y,r.w,r.h); hasBoard=true;
+        updateOverlayBox();
+      }
+      if (isNew){ btnResetRounds.disabled=false; resetRounds(); }
+    } else if (hasBoard && tsNow-lastFoundTs > 2500) clearBoard();
+    if (!hasBoard){
+      guideHeader.style.display='block';
+      guideHeader.textContent = found.tab && found.tab!=='Town'
+        ? 'Open Zen from the Town tab in the game.'
+        : 'Open Zen in the game. If its board is already showing, press Set Board Area.';
+    }
+  }
+
   // Frame processing
   function processFrame(tsNow){
+    lookForBoard(tsNow);
     if (!hasBoard) return;
     if (!fr.supported) return;
 
@@ -2926,6 +2989,7 @@ function initEngine(){
     // A resized/re-shared window can leave the board box partly outside the frame, and the
     // copy then fails every frame. Say so instead of silently detecting nothing.
     if (rect.x + rect.width > video.videoWidth || rect.y + rect.height > video.videoHeight){
+      if (!setByHand){ clearBoard(); return; }
       elPhase.textContent = 'set area again';
       guideHeader.style.display='block';
       guideHeader.textContent = 'Shared window changed size. Press Set Board Area again.';
@@ -3133,6 +3197,7 @@ function initEngine(){
   function startReading(s){
     stream=s; video.srcObject=s; btnSetBoard.disabled=false;
     running=true; startLoops();
+    updateStatus();
   }
   function stopReading(){
     stopLoops(); stream=null; video.srcObject=null;
@@ -3140,12 +3205,12 @@ function initEngine(){
     clearBoard();
     drawOverlay();
   }
-  function keepBoard(){ Reader.keep.zen = boardRect && { rect:{...boardRect}, vw:video.videoWidth, vh:video.videoHeight, difficulty }; }
+  function keepBoard(){ Reader.keep.zen = setByHand && boardRect && { rect:{...boardRect}, vw:video.videoWidth, vh:video.videoHeight, difficulty }; }
   function restoreBoard(){
     const k=Reader.keep.zen;
     if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
     difficulty=selDifficulty.value=k.difficulty; updateGridFromDifficulty();
-    boardRect={...k.rect}; tileRects=buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h); hasBoard=true;
+    boardRect={...k.rect}; tileRects=buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h); hasBoard=setByHand=true;
     btnClearBoard.disabled=false; btnResetRounds.disabled=false;
     resetRounds();
     updateOverlayBox();
@@ -3158,7 +3223,7 @@ function initEngine(){
     lastTealTs=0; inputStartTs=0; rearmTs=0;
     lastGreenTs=0; tealStreakIdx=-1; tealStreakFrames=0;
     guideHeader.style.display='none'; guideHeader.textContent='';
-    boardRect=null; tileRects=[]; hasBoard=false;
+    boardRect=null; tileRects=[]; hasBoard=setByHand=false;
     btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
     Object.assign(editor,{mode:'idle',rect:null,activeHandle:null});
     setOverlayPointer(false);
@@ -3181,7 +3246,7 @@ function initEngine(){
     const r=editor.rect;
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
     tileRects = buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h);
-    hasBoard=true;
+    hasBoard=setByHand=true;
     btnClearBoard.disabled=false; btnResetRounds.disabled=false;
     resetRounds();
     keepBoard();
@@ -3193,6 +3258,7 @@ function initEngine(){
     if (!video.srcObject){ alert('Start capture first.'); return; }
     // Set edit mode first so updateOverlayBox exits crop mode and restores the video
     editor.mode='edit';
+    guideHeader.style.display='none';
     updateOverlayBox();
     requestAnimationFrame(updateOverlayBox);
     setOverlayPointer(true);
@@ -3294,7 +3360,7 @@ async function zenInit(root) {
       <summary><span class="panel-title">How to Use</span></summary>
       <ol>
         <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
-        <li>Choose your difficulty, press <strong>Set Board Area</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
+        <li>Open <strong>Zen</strong> from the game's <strong>Town</strong> tab. The page finds the board and its size.</li>
         <li>Press Train on your phone.</li>
         <li>Follow the Preview: <strong>tap the green tile now. Magenta is the next one.</strong></li>
       </ol>
@@ -3305,6 +3371,7 @@ async function zenInit(root) {
       </ul>
       <div class="sub-title">Troubleshooting</div>
       <ul>
+        <li><strong>The board isn't found:</strong> choose your difficulty, press <strong>Set Board Area</strong>, fit the box to the tiles and press <strong>Done</strong>. <strong>Clear Board Area</strong> goes back to finding it automatically.</li>
         <li><strong>iPhone to Windows not working?</strong> Try <a href="https://harpagia-app.vercel.app/" target="_blank" rel="noopener noreferrer">harpagia-app.vercel.app</a> instead.</li>
         <li><strong>Discord or another compressed stream:</strong> open <strong>Advanced Settings</strong> and press <strong>Aggressive Preset</strong>.</li>
         <li><strong>Picks up tiles that didn't light up:</strong> lower the teal or green tolerance, one at a time.</li>
@@ -3380,7 +3447,7 @@ async function zenInit(root) {
     <section class="card zen-preview-card">
       <div class="sec-head"><div class="panel-title">Preview</div></div>
       <div class="ss-stage">
-        <div class="ss-empty">Capture your mirrored phone window, then press Set Board Area and fit the box to the tiles.</div>
+        <div class="ss-empty">Capture your mirrored phone window, then open Zen in the game.</div>
         <div class="preview-zen" id="previewWrap">
           <div id="guideHeader" class="guideHeader" style="display:none">Step 1 / 1</div>
           <video id="video" autoplay playsinline muted></video>
