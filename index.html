@@ -535,7 +535,7 @@ body::after{
 
 /* Capture panels (Zen, School Screen Record), laid out like Soulstone Builds */
 .scan-panel .btn:disabled{ opacity:.4; cursor:not-allowed; }
-.scan-panel .scan-swap:disabled, .scan-panel .scan-start:has(+ .scan-swap:enabled){ display:none; }
+.scan-panel .scan-swap:disabled{ display:none; }
 body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body:not(.reader-on) .preview-zen, body.reader-on .scan-panel .ss-empty, body.reader-on .zen-preview-card .ss-empty{ display:none; }
 /* Shared screen reader bar */
 .reader-bar{ margin:0; }
@@ -2051,8 +2051,6 @@ function initEngine(){
   const btnShrinkBoard = document.getElementById('btnShrinkBoard');
   const btnGrowBoard = document.getElementById('btnGrowBoard');
   const quickResizeGroup = document.getElementById('quickResizeGroup');
-  const btnStart = document.getElementById('btnStart');
-  const btnStop = document.getElementById('btnStop');
   const btnResetRounds = document.getElementById('btnResetRounds');
 
   const selDifficulty = document.getElementById('difficulty');
@@ -2186,7 +2184,7 @@ function initEngine(){
   }
 
   // State
-  let stream=null, running=false, detectionActive=false, hasBoard=false;
+  let stream=null, running=false, hasBoard=false;
   let boardRect=null; // video-space
   let tileRects=[];
 
@@ -2677,7 +2675,7 @@ function initEngine(){
 
   // Frame processing
   function processFrame(tsNow){
-    if (!hasBoard || !detectionActive) return;
+    if (!hasBoard) return;
     if (!fr.supported) return;
 
     const rect = { x: boardRect.x|0, y: boardRect.y|0, width: boardRect.w|0, height: boardRect.h|0 };
@@ -2791,14 +2789,6 @@ function initEngine(){
     updateStatus();
   }
 
-  // Diagnostics sampling even when detection is not running
-  function sampleDiagnostics(){
-    if (!config.diagnostics || !hasBoard || !fr.supported) return;
-    const rect = { x: boardRect.x|0, y: boardRect.y|0, width: boardRect.w|0, height: boardRect.h|0 };
-    try { fr.copy(video, rect); } catch(_){ return; }
-    classifyTiles(); // fills 'diag'
-  }
-
   // Pointer handlers (edit + draw)
   function onOverlayPointerDown(e){
     e.preventDefault();
@@ -2877,14 +2867,12 @@ function initEngine(){
   const hasVFC = typeof video.requestVideoFrameCallback==='function';
   function videoLoopVFC(now){
     if (!running) return;
-    // processFrame classifies (and so fills the diagnostics) itself; only sample separately when idle
-    if (detectionActive){ processFrame(now); } else { sampleDiagnostics(); }
+    processFrame(now);
     frameId=video.requestVideoFrameCallback(videoLoopVFC);
   }
   function videoLoopRaf(){
     if (!running) return;
-    const tsNow=performance.now();
-    if (detectionActive){ processFrame(tsNow); } else { sampleDiagnostics(); }
+    processFrame(performance.now());
     frameId=requestAnimationFrame(videoLoopRaf);
   }
   let uiId=0, frameId=0;
@@ -2905,7 +2893,7 @@ function initEngine(){
   function stopReading(){
     stopLoops(); stream=null; video.srcObject=null;
     btnSetBoard.disabled=true;
-    resetDetectionState({clearBoard:true});
+    clearBoard();
     drawOverlay();
   }
   function keepBoard(){ Reader.keep.zen = boardRect && { rect:{...boardRect}, vw:video.videoWidth, vh:video.videoHeight, difficulty }; }
@@ -2914,23 +2902,22 @@ function initEngine(){
     if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
     difficulty=selDifficulty.value=k.difficulty; updateGridFromDifficulty();
     boardRect={...k.rect}; tileRects=buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h); hasBoard=true;
-    btnClearBoard.disabled=false; btnStart.disabled=false;
+    btnClearBoard.disabled=false; btnResetRounds.disabled=false;
+    resetRounds();
     updateOverlayBox();
   }
 
   // Detection state
-  function resetDetectionState({clearBoard=true}={}){
-    detectionActive=false; btnStart.disabled=clearBoard||!hasBoard; btnStop.disabled=true; btnResetRounds.disabled=true;
+  function clearBoard(){
+    btnResetRounds.disabled=true;
     phase='idle'; roundIndex=0; revealSeq=[]; inputSeq=[]; revealLenExpected=0;
     lastTealTs=0; inputStartTs=0; rearmTs=0;
     lastGreenTs=0; tealStreakIdx=-1; tealStreakFrames=0;
     guideHeader.style.display='none'; guideHeader.textContent='';
-    if (clearBoard){
-      boardRect=null; tileRects=[]; hasBoard=false;
-      btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
-      Object.assign(editor,{mode:'idle',rect:null,activeHandle:null});
-      setOverlayPointer(false);
-    }
+    boardRect=null; tileRects=[]; hasBoard=false;
+    btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
+    Object.assign(editor,{mode:'idle',rect:null,activeHandle:null});
+    setOverlayPointer(false);
     updateStatus();
   }
   function resetRounds(){
@@ -2945,12 +2932,14 @@ function initEngine(){
       alert('Video not ready yet. Start capture and wait a moment, then try again.');
       return;
     }
+    if (!fr.supported) alert('Reading the board needs a browser with VideoFrame support, such as Chrome, Edge or Brave.');
     const vw=overlay.width, vh=overlay.height, sx=(video.videoWidth||1)/vw, sy=(video.videoHeight||1)/vh;
     const r=editor.rect;
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
     tileRects = buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h);
     hasBoard=true;
-    btnClearBoard.disabled=false; btnStart.disabled=false; btnResetRounds.disabled=false;
+    btnClearBoard.disabled=false; btnResetRounds.disabled=false;
+    resetRounds();
     keepBoard();
   }
 
@@ -2992,7 +2981,7 @@ function initEngine(){
     }
   });
 
-  btnClearBoard.addEventListener('click', ()=>{ resetDetectionState({clearBoard:true}); keepBoard(); drawOverlay(); });
+  btnClearBoard.addEventListener('click', ()=>{ clearBoard(); keepBoard(); drawOverlay(); });
 
   function quickResizeBoard(delta) {
     if (!editor.rect) return;
@@ -3007,15 +2996,6 @@ function initEngine(){
   btnShrinkBoard.addEventListener('click', ()=> quickResizeBoard(-10));
   btnGrowBoard.addEventListener('click',   ()=> quickResizeBoard(+10));
 
-  btnStart.addEventListener('click', ()=>{
-    if (!stream){ alert('Start capture first.'); return; }
-    if (!hasBoard){ alert('Set the board first.'); return; }
-    if (!fr.supported){ alert('New engine requires VideoFrame support (Chromium/WebCodecs).'); return; }
-    detectionActive=true; phase='armed';
-    btnStart.disabled=true; btnStop.disabled=false; btnResetRounds.disabled=false;
-    updateStatus();
-  });
-  btnStop.addEventListener('click', ()=>{ detectionActive=false; phase='idle'; btnStart.disabled=false; btnStop.disabled=true; updateStatus(); });
   btnResetRounds.addEventListener('click', ()=>{ resetRounds(); });
 
   selDifficulty.addEventListener('change', ()=>{
@@ -3023,7 +3003,7 @@ function initEngine(){
     updateGridFromDifficulty();
     if (hasBoard){
       tileRects = buildTilesFromSquare(boardRect.x,boardRect.y,boardRect.w,boardRect.h);
-      resetDetectionState({clearBoard:false});
+      resetRounds();
       keepBoard();
     }
     drawOverlay();
@@ -3032,7 +3012,7 @@ function initEngine(){
   // Init
   updateGridFromDifficulty();
   syncAdvancedUI();
-  resetDetectionState({clearBoard:true});
+  clearBoard();
 
   // Sizing hooks
   const onResize = ()=>{ updateOverlayBox(); if (editor.mode !== 'idle') drawOverlay(); };
@@ -3049,7 +3029,7 @@ function initEngine(){
     // Called when leaving the Zen tab: the capture and loops would otherwise keep running.
     destroy(){
       disconnect(); stopLoops();
-      stream=null; video.srcObject=null; detectionActive=false;
+      stream=null; video.srcObject=null;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('mousemove', onWinMouseMove);
@@ -3071,7 +3051,7 @@ async function zenInit(root) {
       <ol>
         <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
         <li>Choose your difficulty, press <strong>Set Board</strong>, fit the box to the tiles and press <strong>Done</strong>.</li>
-        <li>Press <strong>Start Detection</strong>, then press Train on your phone.</li>
+        <li>Press Train on your phone.</li>
         <li>Follow the Preview: <strong>tap the green tile now. Magenta is the next one.</strong></li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -3084,6 +3064,7 @@ async function zenInit(root) {
         <li><strong>iPhone to Windows not working?</strong> Try <a href="https://harpagia-app.vercel.app/" target="_blank" rel="noopener noreferrer">harpagia-app.vercel.app</a> instead.</li>
         <li><strong>Discord or another compressed stream:</strong> open <strong>Advanced Settings</strong> and press <strong>Aggressive Preset</strong>.</li>
         <li><strong>Picks up tiles that didn't light up:</strong> lower the teal or green tolerance, one at a time.</li>
+        <li><strong>Follows the wrong pattern:</strong> press <strong>Reset Rounds</strong> before you press Train.</li>
         <li><strong>Misses tiles:</strong> raise the teal or green tolerance, one at a time.</li>
         <li><strong>Laggy stream:</strong> lower the min samples fraction.</li>
         <li><strong>Still stuck:</strong> try Chrome or Brave. Google Meet hasn't worked so far, and Zoom is untested.</li>
@@ -3100,12 +3081,7 @@ async function zenInit(root) {
           <span class="badge scan-idle">No screen yet</span>
         </span>
       </summary>
-      <div class="ss-row">
-        <button class="btn btn-primary scan-start" id="btnStart" type="button" disabled>Start Detection</button>
-        <button class="btn btn-ghost scan-swap" id="btnStop" type="button" disabled>Stop Detection</button>
-        <button class="btn btn-ghost scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
-      </div>
-      <div class="ss-row ss-tight" style="margin-top:10px">
+      <div class="ss-row ss-tight">
         <select id="difficulty" class="select-zen ss-select" aria-label="Difficulty">
           <option value="easy">Easy (4×4)</option>
           <option value="medium">Medium (5×5)</option>
@@ -3115,6 +3091,7 @@ async function zenInit(root) {
         <button class="btn btn-ghost ss-sm" id="btnSetBoard" type="button" disabled>Set Board</button>
         <button class="btn btn-primary ss-sm scan-swap" id="btnDoneEdit" type="button" disabled>Done</button>
         <button class="btn btn-ghost ss-sm scan-swap" id="btnClearBoard" type="button" disabled>Clear Board</button>
+        <button class="btn btn-ghost ss-sm scan-swap" id="btnResetRounds" type="button" disabled>Reset Rounds</button>
       </div>
       <div class="ss-note scan-resize" id="quickResizeGroup" style="display:none">
         <span>Drag the box around the tiles. Arrow keys move it, + and − resize it by 1px, Enter = Done.</span>
@@ -3293,7 +3270,6 @@ function initSchoolRecEngine(){
 
   const btnSetBoard=$('srBtnSetBoard'), btnDoneEdit=$('srBtnDoneEdit'), btnClearBoard=$('srBtnClearBoard');
   const btnShrinkBoard=$('srBtnShrinkBoard'), btnGrowBoard=$('srBtnGrowBoard'), quickResizeGroup=$('srQuickResizeGroup');
-  const btnStart=$('srBtnStart'), btnStop=$('srBtnStop');
   const selMatchMode=$('srSelMatchMode'), inpTol=$('srInpTol'), inpVote=$('srInpVote'), inpStable=$('srInpStable');
   const chkDiagnostics=$('srChkDiagnostics'), btnRestoreDefaults=$('srBtnRestoreDefaults');
   const elRead=$('srRead'), elScore=$('srScore');
@@ -3321,7 +3297,7 @@ function initSchoolRecEngine(){
   btnRestoreDefaults.addEventListener('click', (e)=>{ e.preventDefault(); Object.assign(config, JSON.parse(JSON.stringify(SCHOOL_REC_DEFAULTS))); syncAdvancedUI(); invalidateRead(); });
 
   // State
-  let stream=null, running=false, detectionActive=false, hasBoard=false;
+  let stream=null, running=false, hasBoard=false;
   let boardRect=null;              // video-space
   let lastRead=null;               // latest raw read (for diagnostics)
   let candKey=null, candCount=0;   // stability tracking
@@ -3358,7 +3334,6 @@ function initSchoolRecEngine(){
     lastRead = schoolReadBoard(frame.px, frame.w, frame.h, config);
     const unknown = lastRead.tiles.filter(t=>t.value===null).length;
     elRead.textContent = unknown ? `${unknown} unclear` : 'OK';
-    if (!detectionActive) return;
     if (unknown){ invalidateRead(); return; }
     const key = lastRead.values.flat().join(',');
     if (key===candKey) candCount++; else { candKey=key; candCount=1; }
@@ -3375,7 +3350,6 @@ function initSchoolRecEngine(){
     if (!stream) return ['No screen yet', 'Nothing scanned yet', 'Capture your mirrored phone window first.'];
     if (editor.mode!=='idle') return ['Setting board', 'Board not set yet', 'Fit the box to the 4×4 tiles, then press Done.'];
     if (!hasBoard) return ['Board not set yet', 'Board not set yet', 'Press Set Board and drag a box around the 4×4 tiles.'];
-    if (!detectionActive) return ['Ready to detect', plan ? 'Detection stopped' : 'Detection not started', 'Press Start Detection to read the board.'];
     return ['Detecting', plan ? 'Live' : 'Reading board…', 'Waiting for a clear read of the board…'];
   }
   function renderResults(){
@@ -3504,7 +3478,7 @@ function initSchoolRecEngine(){
         ctxOv.restore();
       }
     }
-    if (!detectionActive){ guideHeader.style.display='none'; return; }
+    if (!hasBoard){ guideHeader.style.display='none'; return; }
     guideHeader.style.display='block';
     if (!plan){ guideHeader.textContent='Reading board…'; return; }
     guideHeader.textContent = plan.bestTaps ? `${plan.bestTaps} taps → score ${plan.bestSum}` : `Solved, score ${plan.bestSum}. Train for a new board`;
@@ -3588,7 +3562,7 @@ function initSchoolRecEngine(){
     boardRect={ x:r.x*sx, y:r.y*sy, w:r.w*sx, h:r.h*sy };
     hasBoard=true;
     board=null; boardKey=null; plan=null; invalidateRead(); renderResults();
-    btnClearBoard.disabled=false; btnStart.disabled=detectionActive; btnStop.disabled=!detectionActive;
+    btnClearBoard.disabled=false;
     return true;
   }
   function finishEdit(){
@@ -3704,16 +3678,15 @@ function initSchoolRecEngine(){
     const k=Reader.keep.school;
     if (!k || hasBoard || editor.mode!=='idle' || video.videoWidth!==k.vw || video.videoHeight!==k.vh) return;
     boardRect={...k.rect}; hasBoard=true;
-    btnClearBoard.disabled=false; btnStart.disabled=false;
+    btnClearBoard.disabled=false;
     updateOverlayBox(); renderResults();
   }
   function clearBoard(){
-    detectionActive=false; hasBoard=false; boardRect=null; lastRead=null;
+    hasBoard=false; boardRect=null; lastRead=null;
     board=null; boardKey=null; plan=null; invalidateRead();
     Object.assign(editor, { mode:'idle', rect:null, activeHandle:null });
     setOverlayPointer(false);
     btnDoneEdit.disabled=true; btnClearBoard.disabled=true; quickResizeGroup.style.display='none';
-    btnStart.disabled=true; btnStop.disabled=true;
     guideHeader.style.display='none';
     elRead.textContent='-';
     renderResults();
@@ -3742,17 +3715,6 @@ function initSchoolRecEngine(){
   btnClearBoard.addEventListener('click', ()=>{ clearBoard(); keepBoard(); drawOverlay(); });
   btnShrinkBoard.addEventListener('click', ()=>{ if (editor.rect){ nudge(0,0,-10); drawOverlay(); } });
   btnGrowBoard.addEventListener('click', ()=>{ if (editor.rect){ nudge(0,0,10); drawOverlay(); } });
-  btnStart.addEventListener('click', ()=>{
-    if (!stream){ alert('Start capture first.'); return; }
-    if (!hasBoard){ alert('Set the board first.'); return; }
-    detectionActive=true; board=null; boardKey=null; plan=null; invalidateRead();
-    btnStart.disabled=true; btnStop.disabled=false; renderResults();
-  });
-  btnStop.addEventListener('click', ()=>{
-    detectionActive=false; btnStart.disabled=!hasBoard; btnStop.disabled=true;
-    guideHeader.style.display='none';
-    renderResults();
-  });
 
   // ---- sizing hooks
   const onResize=()=>{ updateOverlayBox(); if (editor.mode!=='idle') drawOverlay(); };
@@ -3788,7 +3750,6 @@ async function schoolRecInit(root){
       <ol>
         <li>Mirror or cast your phone to this computer, then press <strong>Capture Window</strong> under the tabs and choose that window.</li>
         <li>Press <strong>Set Board</strong>, fit the box to the 4×4 tiles, edge to edge, and press <strong>Done</strong>. Leave the white dots outside the box.</li>
-        <li>Press <strong>Start Detection</strong>.</li>
         <li>Tap the dots marked on the preview: <strong>×1</strong> means once, <strong>×2</strong> means twice. Any order works, and the plan updates as you tap.</li>
       </ol>
       <div class="sub-title">Tips</div>
@@ -3813,11 +3774,7 @@ async function schoolRecInit(root){
           <span class="badge" id="srScanState"></span>
         </span>
       </summary>
-      <div class="ss-row">
-        <button class="btn btn-primary scan-start" id="srBtnStart" type="button" disabled>Start Detection</button>
-        <button class="btn btn-ghost scan-swap" id="srBtnStop" type="button" disabled>Stop Detection</button>
-      </div>
-      <div class="ss-row ss-tight" style="margin-top:10px">
+      <div class="ss-row ss-tight">
         <button class="btn btn-ghost ss-sm" id="srBtnSetBoard" type="button" disabled>Set Board</button>
         <button class="btn btn-primary ss-sm scan-swap" id="srBtnDoneEdit" type="button" disabled>Done</button>
         <button class="btn btn-ghost ss-sm scan-swap" id="srBtnClearBoard" type="button" disabled>Clear Board</button>
