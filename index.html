@@ -612,6 +612,7 @@ body:not(.reader-on) .scan-live, body.reader-on .scan-idle, body.reader-on .shot
 .sv-keep{ display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.12); background:var(--panel-2); color:#9eb6c8; border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
 .sv-keep.is-on{ border-color:#49D08C; background:rgba(73,208,140,.15); color:#e6fff2; }
 .sv-better{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; color:#9eb6c8; font-size:12px; }
+#adNote, #adLive{ margin:0 0 12px; }
 .ad-result{ margin-bottom:14px; padding:14px 16px; border-radius:12px; background:var(--panel-2); border-left:4px solid #9eb6c8; }
 .ad-result.is-go, .ad-result.is-good{ border-color:#49D08C; } .ad-result.is-bad{ border-color:var(--red); } .ad-result.is-warn{ border-color:#F1C40F; }
 .ad-head{ font-size:24px; font-weight:900; color:#EAF2F8; } .ad-text{ color:#cfe0ee; font-size:14px; line-height:1.5; margin:4px 0 8px; }
@@ -6464,14 +6465,12 @@ async function advisorInit(root) {
       </ul>
     </details>
 
-    <details class="card sec-fold" open>
+    <details class="card sec-fold scan-idle" open>
       <summary><span class="panel-title">Additional SR Controls</span><span class="badge" id="adSrc">No screen yet</span></summary>
       <div class="ss-row">
-        <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
         <button class="btn btn-ghost shot-open" id="adOpen" type="button">Open Screenshot</button>
         <input type="file" id="adFile" accept="image/*" hidden>
       </div>
-      <div class="ss-note" id="adNote" role="status" hidden></div>
       <div class="ss-stage" id="adStage">
         <canvas id="adView" hidden aria-label="Screen preview"></canvas>
         <div class="ss-empty" id="adEmpty">Paste or drop a screenshot of the Enchantress screen here, or capture your mirrored phone window.</div>
@@ -6511,6 +6510,8 @@ async function advisorInit(root) {
           ${infoTip('adRateTip', 'About the success rate', 'Starts at 75%. It drops 10 points after each success and rises 10 after each fail, and always stays between 25% and 75%.')}
         </div>
       </div>
+      <button class="btn btn-primary" id="adLive" type="button" hidden>Read Live Screen</button>
+      <div class="ss-note" id="adNote" role="status" hidden></div>
       <div id="adResult" class="ad-result" aria-live="polite"></div>
       <div id="adLines"></div>
       <div class="ss-row" style="margin-top:12px">
